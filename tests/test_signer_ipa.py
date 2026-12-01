@@ -14,8 +14,10 @@ from cryptography.x509.oid import NameOID
 
 from ipaside_engine import signing
 from ipaside_engine.signer import asn1, code_directory, macho, superblob
-from ipaside_engine.signer.format import HASH_SHA1, HASH_SHA256
+from ipaside_engine.signer.format import HASH_SHA1, HASH_SHA256, read_u64
 from ipaside_engine.signer.package import sign_package
+
+_EXEC_MAIN = 0x1
 
 
 def _macho(code_limit: int = 512, signature: int = 64) -> bytes:
@@ -120,6 +122,17 @@ def _hash_types(blob: bytes) -> list[int]:
     return found
 
 
+def _exec_seg_flags(blob: bytes) -> int:
+    info = macho.parse_slice(blob)
+    signature = blob[info.code_limit:info.code_limit + info.existing_signature_size]
+    parsed = superblob.parse(signature)
+    for entry in parsed.entries:
+        component = superblob.component_data(signature, entry)
+        if component[:4] == b"\xfa\xde\x0c\x02":
+            return read_u64(component, 80)
+    raise AssertionError("no CodeDirectory in signature")
+
+
 def test_signed_ipa_strips_extensions_and_keeps_compressed_files(tmp_path, monkeypatch):
     cert_der, key_der, p12 = _identity()
     monkeypatch.setattr("ipaside_engine.signer.wwdr.fetch", lambda _cert: cert_der)
@@ -180,8 +193,16 @@ def test_a_kept_extension_stays_prefixed_by_the_app_id(tmp_path):
     with zipfile.ZipFile(out) as archive:
         widget = plistlib.loads(archive.read("Payload/Demo.app/PlugIns/Widget.appex/Info.plist"))
         odd = plistlib.loads(archive.read("Payload/Demo.app/Extensions/Odd.appex/Info.plist"))
+        signed_widget = archive.read("Payload/Demo.app/PlugIns/Widget.appex/Widget")
         signed_odd = archive.read("Payload/Demo.app/Extensions/Odd.appex/Odd")
+        signed_lib = archive.read("Payload/Demo.app/Frameworks/Lib.framework/Lib")
         assert "Watch/" not in "".join(archive.namelist())
     assert widget["CFBundleIdentifier"] == "com.example.TEAM.Widget"
     assert odd["CFBundleIdentifier"] == "com.example.TEAM.Odd"
     assert b"\xfa\xde\x0c\xc0" in signed_odd
+    # A kept .appex is a standalone MH_EXECUTE; AMFI rejects an entitled
+    # executable that lacks CS_EXECSEG_MAIN_BINARY (iPASide issue #20).
+    assert _exec_seg_flags(signed_widget) & _EXEC_MAIN
+    assert _exec_seg_flags(signed_odd) & _EXEC_MAIN
+    # A framework is a dylib, not a main binary; this must stay unset.
+    assert not _exec_seg_flags(signed_lib) & _EXEC_MAIN

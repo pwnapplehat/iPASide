@@ -4,6 +4,12 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.2.18] - 2026-12-01
+
+### Fixed
+
+- **A kept `.appex` extension can fail AMFI validation.** Signing a nested bundle always signed it as "not the main binary", which is correct for a `.framework` dylib but wrong for an extension's own standalone executable. iOS rejected the entitled, unflagged extension outright, so a kept Live Activity / WidgetKit extension rendered as a black Dynamic Island with no Lock Screen card. Extensions are now signed with `CS_EXECSEG_MAIN_BINARY` set, matching what a real Mach-O executable needs (issue 20).
+
 ## [1.2.17] - 2026-11-15
 
 ### Fixed

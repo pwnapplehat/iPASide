@@ -209,7 +209,7 @@ def _sign_nested(scratch, item, scoped_main, original_main, opt, injected, seale
         _write(scratch, item.root_prefix + "embedded.mobileprovision", profile_bytes)
     _seal_and_sign(
         scratch, item.root_prefix, item.executable_path, identifier, opt["team_id"],
-        info_bytes, entitlements, opt, sealed, is_main=False,
+        info_bytes, entitlements, opt, sealed, is_main=item.is_extension,
     )
 
 
