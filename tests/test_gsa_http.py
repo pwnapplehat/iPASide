@@ -338,7 +338,7 @@ def test_gsa_client_info_replaces_blocked_xcode_token() -> None:
     )
     rewritten = gsa._gsa_client_info(anisette_default)
     assert rewritten == (
-        "<MacBookPro13,2> <macOS;13.1;22C65> "
+        "<MacBookPro13,2> <Mac OS X;13.1;22C65> "
         "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     )
     assert "Xcode" not in rewritten
@@ -350,11 +350,38 @@ def test_gsa_client_info_replaces_blocked_xcode_token() -> None:
     assert "com.apple.dt.Xcode" not in bumped
     assert "com.apple.akd/1.0" in bumped
     already = (
-        "<Mac15,7> <macOS;27.0;26A5378j> "
+        "<Mac15,7> <Mac OS X;27.0;26A5378j> "
         "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     )
     assert gsa._gsa_client_info(already) == already
     assert gsa._gsa_client_info("") == ""
+
+
+def test_gsa_client_info_replaces_blocked_macos_os_token() -> None:
+    """Issues #19, #21, #22, #23 (live 2026-12-21): Apple 503s <macOS; and requires <Mac OS X;."""
+    jkcoxson = (
+        "<Mac15,7> <macOS;27.0;26A5378j> "
+        "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    assert gsa._gsa_client_info(jkcoxson) == (
+        "<Mac15,7> <Mac OS X;27.0;26A5378j> "
+        "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    lower = (
+        "<MacBookPro13,3> <macos;13.6.7;22G720> "
+        "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    assert gsa._gsa_client_info(lower) == (
+        "<MacBookPro13,3> <Mac OS X;13.6.7;22G720> "
+        "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    already = (
+        "<MacBookPro13,3> <Mac OS X;10.12.6;16G29> "
+        "<com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    windows = "<PC> <Windows;6.2(0,0);9200> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    assert gsa._gsa_client_info(already) == already
+    assert gsa._gsa_client_info(windows) == windows
 
 
 def test_gs_request_sends_akd_not_xcode_client_info(

@@ -15,11 +15,13 @@ step that consumes the prepared bundle.
 from __future__ import annotations
 
 import base64
+import errno
 import plistlib
 import re
 import shutil
 import struct
 import tempfile
+import time
 import xml.parsers.expat
 import zipfile
 import zlib
@@ -338,6 +340,28 @@ def _executable_arches(zf: zipfile.ZipFile, names: list[str], app: str, info: di
     return sorted(a for a in macho_arches_from_header(head) if a in _DEVICE_ARCHES)
 
 
+#: On Windows, opening a file at the exact moment it was just written and closed -
+#: which is what a download's own "is this really an app" check does - can race a
+#: filter driver (antivirus real-time scanning a hash it has never seen before is the
+#: common cause) and come back as ``OSError: [Errno 22] Invalid argument`` instead of
+#: delaying the open. A handful of retries a blink apart rides out that window. A real
+#: corruption never carries this errno, so this never masks a genuinely bad download.
+_TRANSIENT_OPEN_RETRIES = 5
+_TRANSIENT_OPEN_DELAY = 0.2
+
+
+def _open_zip_riding_out_a_fresh_write(ipa_path: str) -> zipfile.ZipFile:
+    for attempt in range(_TRANSIENT_OPEN_RETRIES):
+        try:
+            return zipfile.ZipFile(ipa_path)
+        except OSError as exc:
+            last_attempt = attempt == _TRANSIENT_OPEN_RETRIES - 1
+            if exc.errno != errno.EINVAL or isinstance(exc, FileNotFoundError) or last_attempt:
+                raise
+            time.sleep(_TRANSIENT_OPEN_DELAY)
+    raise AssertionError("unreachable")  # the loop above always returns or raises
+
+
 def inspect(ipa_path: str) -> dict[str, Any]:
     """Read an IPA's identity and structure without extracting it.
 
@@ -348,7 +372,7 @@ def inspect(ipa_path: str) -> dict[str, Any]:
     """
     name = Path(ipa_path).name or ipa_path
     try:
-        with zipfile.ZipFile(ipa_path) as zf:
+        with _open_zip_riding_out_a_fresh_write(ipa_path) as zf:
             names = zf.namelist()
             app = _app_relpath(names, name)
             info = plistlib.loads(zf.read(f"{app}/Info.plist"))

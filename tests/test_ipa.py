@@ -1,5 +1,6 @@
 """IPA inspection + PNG normalization (icon extraction)."""
 
+import errno
 import zipfile
 
 import pytest
@@ -76,6 +77,59 @@ def test_inspect_rejects_a_damaged_info_plist(tmp_path):
 def test_an_unreadable_ipa_is_a_situation_not_a_bug():
     # What the CLI and the serve loop key off to print a message instead of a stack.
     assert issubclass(ipa.IpaError, EngineError)
+
+
+def test_inspect_rides_out_a_transient_invalid_argument_on_open(tmp_path, monkeypatch):
+    # A freshly downloaded file reopened immediately can race Windows antivirus
+    # scanning a hash it has never seen and come back as errno 22 (iPASide issue:
+    # jailbreak install failing right after "Downloading Dopamine... 100%").
+    path = make_ipa(tmp_path / "fresh.ipa", bundle_id="com.foo.bar")
+    real_zip_file = zipfile.ZipFile
+    attempts = {"count": 0}
+
+    def flaky(path_arg, *args, **kwargs):
+        attempts["count"] += 1
+        if attempts["count"] < 3:
+            raise OSError(errno.EINVAL, "Invalid argument")
+        return real_zip_file(path_arg, *args, **kwargs)
+
+    monkeypatch.setattr(ipa.zipfile, "ZipFile", flaky)
+    monkeypatch.setattr(ipa.time, "sleep", lambda _seconds: None)
+
+    report = ipa.inspect(str(path))
+    assert report["bundle_id"] == "com.foo.bar"
+    assert attempts["count"] == 3
+
+
+def test_inspect_does_not_retry_forever_on_a_persistent_invalid_argument(tmp_path, monkeypatch):
+    path = make_ipa(tmp_path / "stuck.ipa", bundle_id="com.foo.bar")
+
+    def always_flaky(path_arg, *args, **kwargs):
+        raise OSError(errno.EINVAL, "Invalid argument")
+
+    monkeypatch.setattr(ipa.zipfile, "ZipFile", always_flaky)
+    monkeypatch.setattr(ipa.time, "sleep", lambda _seconds: None)
+
+    with pytest.raises(ipa.IpaError, match="Could not read stuck.ipa: Invalid argument"):
+        ipa.inspect(str(path))
+
+
+def test_inspect_does_not_retry_a_different_os_error(tmp_path, monkeypatch):
+    # Only the exact race (errno 22) is worth riding out; any other OSError - a real
+    # permission problem, for instance - should fail immediately, not after a pause.
+    path = make_ipa(tmp_path / "denied.ipa", bundle_id="com.foo.bar")
+    attempts = {"count": 0}
+
+    def denied(path_arg, *args, **kwargs):
+        attempts["count"] += 1
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(ipa.zipfile, "ZipFile", denied)
+    monkeypatch.setattr(ipa.time, "sleep", lambda _seconds: (_ for _ in ()).throw(AssertionError("should not sleep")))
+
+    with pytest.raises(ipa.IpaError, match="Permission denied"):
+        ipa.inspect(str(path))
+    assert attempts["count"] == 1
 
 
 def test_normalize_standard_png_is_passthrough():

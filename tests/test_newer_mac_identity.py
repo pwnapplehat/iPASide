@@ -64,7 +64,8 @@ def test_the_other_anisette_values_are_left_alone() -> None:
 def test_the_newer_identity_is_a_hardware_and_os_pair_that_exists() -> None:
     """A MacBookPro13,3 runs macOS 13; 13.6.7 is build 22G720; Darwin 22.6.0 belongs to it."""
     assert "MacBookPro13,3" in anisette.NEWER_MAC_CLIENT_INFO
-    assert "macOS;13.6.7;22G720" in anisette.NEWER_MAC_CLIENT_INFO
+    assert "Mac OS X;13.6.7;22G720" in anisette.NEWER_MAC_CLIENT_INFO
+    assert "<macOS;" not in anisette.NEWER_MAC_CLIENT_INFO
     assert "Darwin/22.6.0" in anisette.NEWER_MAC_USER_AGENT
     assert "com.apple.akd/1.0" in anisette.NEWER_MAC_CLIENT_INFO  # still akd, never Xcode
     assert "com.apple.dt.Xcode" not in anisette.NEWER_MAC_CLIENT_INFO

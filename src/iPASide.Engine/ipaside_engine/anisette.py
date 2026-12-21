@@ -548,7 +548,8 @@ _remote_user_agent: str | None = None
 #: with macOS 10.13 or later is required", for some accounts). It keeps the services' hardware
 #: model and is a combination that exists: a MacBookPro13,3 runs macOS 13. Only used after that
 #: answer, so accounts that sign in today are not touched. See :func:`use_newer_mac_identity`.
-NEWER_MAC_CLIENT_INFO = "<MacBookPro13,3> <macOS;13.6.7;22G720> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+#: Apple's edge drops ``<macOS;`` with HTTP 503 and requires ``<Mac OS X;`` (issues #19, #21-#23).
+NEWER_MAC_CLIENT_INFO = "<MacBookPro13,3> <Mac OS X;13.6.7;22G720> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 NEWER_MAC_USER_AGENT = "akd/1.0 CFNetwork/1410.1 Darwin/22.6.0"
 _NEWER_MAC_FLAG = "newer-mac-identity"
 _newer_mac_active = False

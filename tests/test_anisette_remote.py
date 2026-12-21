@@ -555,3 +555,14 @@ def test_status_says_which_provider_is_active(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv(anisette.PROVIDER_ENV, "local")
     local = anisette.status()
     assert local["provider"] == "local" and local["servers"] == []
+
+
+def test_parse_identity_normalizes_macos_os_token() -> None:
+    identity = anisette_remote._parse_identity({
+        "client_info": "<Mac15,7> <macOS;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>",
+        "user_agent": "akd/1.0 CFNetwork/808.1.4",
+    })
+    assert identity.client_info == (
+        "<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+    )
+    assert identity.user_agent == "akd/1.0 CFNetwork/808.1.4"

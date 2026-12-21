@@ -4,6 +4,13 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.2.19] - 2026-12-21
+
+### Fixed
+
+- **Apple ID sign-in HTTP 503 at `GsService2/init` (issues #19, #21, #22, #23).** Apple's GrandSlam edge rejects any `X-MMe-Client-Info` carrying `<macOS;` and requires `<Mac OS X;`. Both the default remote Mac anisette server's updated identity and iPASide's newer-Mac fallback sent `<macOS;`. iPASide now normalizes `<macOS;` to `<Mac OS X;` across remote identity parsing, the newer-Mac fallback, and GrandSlam requests.
+- **Freshly downloaded IPAs failing with "Invalid argument" on Windows.** Opening a newly written IPA (such as a freshly downloaded Dopamine release) can race Windows Defender real-time scanning and return transient `OSError` errno 22 (`EINVAL`). `ipa.inspect()` now retries that specific transient open error briefly without masking real zip/plist corruption or missing files.
+
 ## [1.2.18] - 2026-12-01
 
 ### Fixed

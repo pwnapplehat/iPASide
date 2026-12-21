@@ -82,6 +82,7 @@ _CLIENT_INFO_TTL = 900.0
 _MAX_FIELD = 8192
 
 _CLIENT_INFO_RE = re.compile(r"^<[^<>\r\n]{1,100}> <[^<>\r\n]{1,100}> <[^<>\r\n]{1,160}>$")
+_BLOCKED_OS_TOKEN = re.compile(r"<macOS;", re.IGNORECASE)
 _USER_AGENT_RE = re.compile(r"^[ -~]{1,160}$")
 _PLIST_PROLOG = (
     b'<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -313,6 +314,7 @@ def _parse_identity(raw: Any) -> ClientIdentity:
         raise _Unavailable("client_info was not in the expected form")
     if not isinstance(agent, str) or not _USER_AGENT_RE.fullmatch(agent):
         raise _Unavailable("user_agent was not in the expected form")
+    info = _BLOCKED_OS_TOKEN.sub("<Mac OS X;", info)
     return ClientIdentity(info, agent)
 
 

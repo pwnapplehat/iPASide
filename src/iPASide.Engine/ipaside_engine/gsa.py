@@ -78,6 +78,10 @@ _TIMEOUT = 30
 # Version does not matter; the substring ``com.apple.dt.Xcode`` is enough.
 _BLOCKED_GSA_CLIENT_TOKEN = re.compile(r"com\.apple\.dt\.Xcode/[^)\s>]+")
 _GSA_CLIENT_TOKEN = "com.apple.akd/1.0"
+# Apple's GsService2 edge also refuses ``<macOS;...`` (HTML 503) and requires
+# ``<Mac OS X;...`` (issues #19, #21, #22, #23; live-verified 2026-12-21).
+_BLOCKED_GSA_OS_TOKEN = re.compile(r"<macOS;", re.IGNORECASE)
+_GSA_OS_TOKEN = "<Mac OS X;"
 
 #: How the SRP ``complete`` reply says a second factor is needed. Until 2026-10 that was
 #: ``Status.au`` (``trustedDeviceSecondaryAuth`` or ``secondaryAuth``). Apple now also pushes the
@@ -137,10 +141,16 @@ def _gsa_client_info(value: str) -> str:
     Anisette package still reports ``Xcode/3594.4.19``. ``akd`` is the
     daemon that performs this request on macOS. Developer-services
     requests are a different host and keep the original anisette string.
+
+    Apple's edge also drops ``<macOS;...`` with HTML 503 and requires
+    ``<Mac OS X;...`` (issues #19, #21, #22, #23; live-checked 2026-12-21).
+    Both ``mac-ani.jkcoxson.com`` and the older ``NEWER_MAC_CLIENT_INFO``
+    fallback sent ``<macOS;...``, so normalize that prefix here too.
     """
     if not value:
         return value
-    return _BLOCKED_GSA_CLIENT_TOKEN.sub(_GSA_CLIENT_TOKEN, value)
+    value = _BLOCKED_GSA_CLIENT_TOKEN.sub(_GSA_CLIENT_TOKEN, value)
+    return _BLOCKED_GSA_OS_TOKEN.sub(_GSA_OS_TOKEN, value)
 
 
 def _html_error_page(content: bytes) -> bool:
