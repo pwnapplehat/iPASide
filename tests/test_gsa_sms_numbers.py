@@ -283,3 +283,56 @@ def test_the_trace_records_apples_error_code_and_how_many_numbers_never_the_numb
     assert "sms/trigger http=403 json=serviceErrors svc=-28248" in text
     for private in ("555", "0042", "secret words"):
         assert private not in text
+
+
+def test_http_201_active_sms_challenge_skips_duplicate_put(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When GET /auth already returned 201 with an active SMS challenge, don't send a 2nd code."""
+    calls: list[tuple[str, str]] = []
+
+    def fake_http(
+        method: str, url: str, *, headers: dict[str, str], data: bytes | None = None
+    ) -> MagicMock:
+        calls.append((method, url))
+        assert method == "GET" and url == gsa._AUTH_INFO
+        return _response(
+            201,
+            {
+                "mode": "sms",
+                "phoneNumber": {"id": 7},
+                "trustedPhoneNumbers": [{"id": 7, "pushMode": "sms"}],
+                "securityCode": {"length": 6, "tooManyCodesSent": False},
+            },
+        )
+
+    monkeypatch.setattr(gsa, "_gsa_http", fake_http)
+    assert gsa._trigger_sms("adsid", "token", _HEADERS) == 7
+    assert calls == [("GET", gsa._AUTH_INFO)]
+
+
+@pytest.mark.parametrize("flag", ["securityCodeLocked", "securityCodeCooldown", "tooManyCodesValidated"])
+def test_http_201_locked_sms_challenge_still_sends_put(
+    monkeypatch: pytest.MonkeyPatch, flag: str
+) -> None:
+    calls: list[tuple[str, str]] = []
+
+    def fake_http(
+        method: str, url: str, *, headers: dict[str, str], data: bytes | None = None
+    ) -> MagicMock:
+        calls.append((method, url))
+        if method == "GET":
+            return _response(
+                201,
+                {
+                    "mode": "sms",
+                    "phoneNumber": {"id": 7},
+                    "trustedPhoneNumbers": [{"id": 7, "pushMode": "sms"}],
+                    "securityCode": {"length": 6, flag: True},
+                },
+            )
+        return _response(200, b"", url)
+
+    monkeypatch.setattr(gsa, "_gsa_http", fake_http)
+    assert gsa._trigger_sms("adsid", "token", _HEADERS) == 7
+    assert calls == [("GET", gsa._AUTH_INFO), ("PUT", gsa._SMS_ENDPOINT)]

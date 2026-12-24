@@ -203,6 +203,7 @@ def test_html_503_on_a_spent_socket_is_retried_on_a_new_session(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Retry must be a new session. Retrying the spent socket still 503s."""
+    monkeypatch.setattr(gsa.time, "sleep", lambda _s: None)
     _FirstSpentThenOkHandler.calls = 0
     with _serve(_FirstSpentThenOkHandler) as server:
         monkeypatch.setattr(gsa, "_GS_ENDPOINT", _endpoint(server))
@@ -217,13 +218,14 @@ def test_html_503_is_a_gsa_error_not_a_plist_parse(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Issue #7: raise_for_status + plistlib.loads turned Apple's HTML into noise."""
+    monkeypatch.setattr(gsa.time, "sleep", lambda _s: None)
     _AlwaysHtml503Handler.calls = 0
     with _serve(_AlwaysHtml503Handler) as server:
         monkeypatch.setattr(gsa, "_GS_ENDPOINT", _endpoint(server))
         with pytest.raises(gsa.GsaError, match="HTTP 503") as caught:
             gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, _ANISETTES)
     assert "plist" not in str(caught.value).lower()
-    assert _AlwaysHtml503Handler.calls == 2
+    assert _AlwaysHtml503Handler.calls == len(gsa._TRANSIENT_RETRY_DELAYS) + 1
 
 
 def test_gsa_http_once_never_retries_the_same_session(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -281,6 +283,7 @@ def test_trusted_device_trigger_is_isolated_from_prior_gs_requests(
 
 
 def test_submit_trusted_html_503_is_a_gsa_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(gsa.time, "sleep", lambda _s: None)
     _AlwaysHtml503Handler.calls = 0
     with _serve(_AlwaysHtml503Handler) as server:
         monkeypatch.setattr(
@@ -288,7 +291,7 @@ def test_submit_trusted_html_503_is_a_gsa_error(monkeypatch: pytest.MonkeyPatch)
         )
         with pytest.raises(gsa.GsaError, match="HTTP 503"):
             gsa._submit_trusted("adsid", "token", "123456", _ANISETTES)
-    assert _AlwaysHtml503Handler.calls == 2
+    assert _AlwaysHtml503Handler.calls == len(gsa._TRANSIENT_RETRY_DELAYS) + 1
 
 
 def test_trigger_trusted_uses_isolated_gsa_http(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -621,3 +624,134 @@ def test_gs_request_writes_a_trace_line(monkeypatch: pytest.MonkeyPatch, isolate
     gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, _ANISETTES)
     text = (isolated_data / "iPASide" / "gsa-trace.log").read_text(encoding="utf-8")
     assert "GsService2/init" in text and "ec=0" in text
+
+
+def test_gs_init_retries_transient_remote_disconnected_and_succeeds(
+    monkeypatch: pytest.MonkeyPatch, isolated_data
+) -> None:
+    """Issue #26: RemoteDisconnected during init retries on a new session and traces."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def flaky(*_a: Any, **_k: Any) -> MagicMock:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise requests.exceptions.ConnectionError(
+                "('Connection aborted.', RemoteDisconnected('Remote end closed connection without response'))"
+            )
+        return _plist_response({"ec": 0})
+
+    monkeypatch.setattr(gsa.time, "sleep", sleeps.append)
+    monkeypatch.setattr(gsa, "_gsa_http_once", flaky)
+    body = gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, _ANISETTES)
+    assert body["Status"]["ec"] == 0
+    assert calls["n"] == 2
+    assert sleeps == [gsa._TRANSIENT_RETRY_DELAYS[0]]
+    trace = (isolated_data / "iPASide" / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "GsService2/init transport=ConnectionError attempt=1" in trace
+    assert "GsService2/init http=200" in trace
+
+
+def test_gs_complete_does_not_retry_connection_error_and_wraps_in_gsa_error(
+    monkeypatch: pytest.MonkeyPatch, isolated_data
+) -> None:
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def dropped(*_a: Any, **_k: Any) -> MagicMock:
+        calls["n"] += 1
+        raise requests.exceptions.ConnectionError("RemoteDisconnected")
+
+    monkeypatch.setattr(gsa.time, "sleep", sleeps.append)
+    monkeypatch.setattr(gsa, "_gsa_http_once", dropped)
+    with pytest.raises(gsa.GsaError, match="closed the sign-in connection"):
+        gsa._gs_request({"o": "complete", "u": "probe@example.invalid"}, _ANISETTES)
+    assert calls["n"] == 1
+    assert sleeps == []
+    trace = (isolated_data / "iPASide" / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "GsService2/complete transport=ConnectionError attempt=1" in trace
+
+
+@pytest.mark.parametrize(
+    "exc_cls, match_text",
+    [
+        (requests.exceptions.SSLError, "secure connection"),
+        (requests.exceptions.ProxyError, "closed the sign-in connection"),
+    ],
+)
+def test_gs_init_does_not_retry_ssl_or_proxy_error(
+    monkeypatch: pytest.MonkeyPatch,
+    exc_cls: type[requests.exceptions.RequestException],
+    match_text: str,
+) -> None:
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def fail(*_a: Any, **_k: Any) -> MagicMock:
+        calls["n"] += 1
+        raise exc_cls("boom")
+
+    monkeypatch.setattr(gsa.time, "sleep", sleeps.append)
+    monkeypatch.setattr(gsa, "_gsa_http_once", fail)
+    with pytest.raises(gsa.GsaError, match=match_text):
+        gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, _ANISETTES)
+    assert calls["n"] == 1
+    assert sleeps == []
+
+
+def test_trigger_sms_and_trusted_do_not_retry_connection_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2FA triggers must never replay on a dropped socket (avoids duplicate codes)."""
+    sleeps: list[float] = []
+    calls: list[str] = []
+
+    def fail_on_trigger(
+        method: str, url: str, *, headers: dict[str, str], data: bytes | None = None
+    ) -> MagicMock:
+        calls.append(url)
+        if url == gsa._AUTH_INFO:
+            resp = MagicMock()
+            resp.status_code = 200
+            resp.content = b'{"trustedPhoneNumbers": []}'
+            resp.headers = {"Content-Type": "application/json"}
+            return resp
+        raise requests.exceptions.ConnectionError("RemoteDisconnected")
+
+    monkeypatch.setattr(gsa.time, "sleep", sleeps.append)
+    monkeypatch.setattr(gsa, "_gsa_http_once", fail_on_trigger)
+    with pytest.raises(gsa.GsaError, match="closed the sign-in connection"):
+        gsa._trigger_trusted("adsid", "token", _ANISETTES)
+    assert calls == [gsa._TRUSTED_TRIGGER]
+
+    calls.clear()
+    with pytest.raises(gsa.GsaError, match="closed the sign-in connection"):
+        gsa._trigger_sms("adsid", "token", _ANISETTES)
+    assert calls == [gsa._AUTH_INFO, gsa._SMS_ENDPOINT]
+    assert sleeps == []
+
+
+def test_transient_html_503_retries_with_backoff_up_to_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Issue #25: transient HTML 503 retries with bounded backoff (matching xtool #540)."""
+    sleeps: list[float] = []
+    calls = {"n": 0}
+
+    def flaky_503(*_a: Any, **_k: Any) -> MagicMock:
+        calls["n"] += 1
+        if calls["n"] < 3:
+            resp = MagicMock()
+            resp.status_code = 503
+            resp.url = gsa._GS_ENDPOINT
+            resp.content = _HTML_503
+            resp.headers = {"Content-Type": "text/html"}
+            return resp
+        return _plist_response({"ec": 0})
+
+    monkeypatch.setattr(gsa.time, "sleep", sleeps.append)
+    monkeypatch.setattr(gsa, "_gsa_http_once", flaky_503)
+    body = gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, _ANISETTES)
+    assert body["Status"]["ec"] == 0
+    assert calls["n"] == 3
+    assert sleeps == list(gsa._TRANSIENT_RETRY_DELAYS[:2])

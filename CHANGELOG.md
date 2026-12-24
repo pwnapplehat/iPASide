@@ -4,6 +4,14 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.2.20] - 2026-12-24
+
+### Fixed
+
+- **Dropped Apple sign-in connections (`RemoteDisconnected`, issue #26).** `gsa._gsa_http()` now retries transient dropped TCP connections (excluding TLS/proxy errors) on idempotent sign-in steps (`GsService2/init` and `auth/numbers`), records transport errors in `gsa-trace.log`, and wraps persistent transport failures in a clear error message instead of leaking a raw Python exception.
+- **Transient GrandSlam HTTP 503 retries (issue #25).** Retries transient HTML 503 responses on fresh sessions with bounded backoff (up to 4 attempts) instead of a single immediate retry.
+- **Duplicate SMS verification codes on SMS-only accounts.** When `GET /auth` already returns `HTTP 201` with an active SMS challenge, iPASide no longer sends a second redundant `PUT /auth/verify/phone` request.
+
 ## [1.2.19] - 2026-12-21
 
 ### Fixed

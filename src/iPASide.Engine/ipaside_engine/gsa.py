@@ -39,6 +39,7 @@ import hmac
 import json
 import plistlib
 import re
+import time
 from collections.abc import Iterator
 from datetime import datetime
 from typing import Any
@@ -161,6 +162,47 @@ def _html_error_page(content: bytes) -> bool:
 _TRACE_FILE = "gsa-trace.log"
 _TRACE_MAX_BYTES = 200_000
 _TRACE_STATUS_KEYS = ("ec", "em", "hsc", "au")
+_TRANSIENT_RETRY_DELAYS: tuple[float, ...] = (0.4, 0.8, 1.6)
+_gsa_retry_connection: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "gsa_retry_connection", default=False
+)
+_gsa_trace_label: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "gsa_trace_label", default=""
+)
+
+
+@contextlib.contextmanager
+def _gsa_request_context(label: str, *, retry_connection: bool) -> Iterator[None]:
+    """Attach trace label and connection-retry policy for one GSA call."""
+    label_token = _gsa_trace_label.set(label)
+    retry_token = _gsa_retry_connection.set(retry_connection)
+    try:
+        yield
+    finally:
+        _gsa_retry_connection.reset(retry_token)
+        _gsa_trace_label.reset(label_token)
+
+
+def _append_trace_line(parts: list[str]) -> None:
+    try:
+        path = paths.data_dir() / _TRACE_FILE
+        if path.exists() and path.stat().st_size > _TRACE_MAX_BYTES:
+            tail = path.read_bytes()[-_TRACE_MAX_BYTES // 2 :]
+            path.write_bytes(tail[tail.find(b"\n") + 1 :])
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(" ".join(parts) + "\n")
+    except Exception:  # noqa: BLE001 - diagnostics must never break sign-in
+        return
+
+
+def _trace_transport(label: str, exc: BaseException, attempt: int) -> None:
+    """Append one line about a transport-level failure to ``gsa-trace.log``."""
+    _append_trace_line([
+        datetime.now().isoformat(timespec="seconds"),
+        label,
+        f"transport={type(exc).__name__}",
+        f"attempt={attempt}",
+    ])
 
 
 def _json_trace_parts(content: bytes) -> list[str]:
@@ -216,12 +258,7 @@ def _trace(label: str, response: requests.Response) -> None:
                     parts.append("keys=" + ",".join(sorted(str(k) for k in body)))
             else:
                 parts.extend(_json_trace_parts(content))
-        path = paths.data_dir() / _TRACE_FILE
-        if path.exists() and path.stat().st_size > _TRACE_MAX_BYTES:
-            tail = path.read_bytes()[-_TRACE_MAX_BYTES // 2 :]
-            path.write_bytes(tail[tail.find(b"\n") + 1 :])
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(" ".join(parts) + "\n")
+        _append_trace_line(parts)
     except Exception:  # noqa: BLE001 - diagnostics must never break sign-in
         return
 
@@ -268,6 +305,31 @@ def _gsa_http_once(
         return response
 
 
+def _is_transient_transport_error(exc: BaseException) -> bool:
+    """True for dropped TCP connections (e.g. RemoteDisconnected), not TLS/proxy errors."""
+    return isinstance(exc, requests.exceptions.ConnectionError) and not isinstance(
+        exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError)
+    )
+
+
+def _gsa_transport_error(exc: requests.RequestException) -> GsaError:
+    """Map a transport-level requests failure to a clear :class:`GsaError`."""
+    if isinstance(exc, requests.exceptions.SSLError):
+        return GsaError(
+            "Apple sign-in could not verify the secure connection to Apple. "
+            "Check your system clock and network, then try again."
+        )
+    if isinstance(exc, requests.exceptions.Timeout):
+        return GsaError(
+            "Apple sign-in timed out while waiting for Apple. "
+            "Check your connection and try again."
+        )
+    return GsaError(
+        "Apple closed the sign-in connection unexpectedly. "
+        "Check your connection and try again."
+    )
+
+
 def _gsa_http(
     method: str,
     url: str,
@@ -277,14 +339,31 @@ def _gsa_http(
 ) -> requests.Response:
     """Send a GSA request, never reusing a spent GrandSlam connection.
 
-    If the first attempt still returns HTML 503 (proxy coalescing, or a pool
-    that ignored ``Connection: close``), try once more on a *new* session.
-    Retrying the spent connection is what AltStore measured as still 503.
+    Transient HTML 503 responses are retried on a *new* session with bounded
+    backoff (issues #7 and #25, matching xtool #540). Dropped TCP connections
+    (e.g. ``RemoteDisconnected``, issue #26) are retried only when the caller
+    marks the operation idempotent via :func:`_gsa_request_context`, and all
+    remaining transport errors are wrapped in :class:`GsaError`.
     """
-    response = _gsa_http_once(method, url, headers=headers, data=data)
-    if _gsa_spent_connection(response):
-        response = _gsa_http_once(method, url, headers=headers, data=data)
-    return response
+    max_attempts = len(_TRANSIENT_RETRY_DELAYS) + 1
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = _gsa_http_once(method, url, headers=headers, data=data)
+        except requests.RequestException as exc:
+            _trace_transport(_gsa_trace_label.get() or url, exc, attempt)
+            if (
+                _gsa_retry_connection.get()
+                and _is_transient_transport_error(exc)
+                and attempt <= len(_TRANSIENT_RETRY_DELAYS)
+            ):
+                time.sleep(_TRANSIENT_RETRY_DELAYS[attempt - 1])
+                continue
+            raise _gsa_transport_error(exc) from None
+        if _gsa_spent_connection(response) and attempt <= len(_TRANSIENT_RETRY_DELAYS):
+            time.sleep(_TRANSIENT_RETRY_DELAYS[attempt - 1])
+            continue
+        return response
+    raise AssertionError("unreachable")
 
 
 def _raise_for_gsa_http(response: requests.Response) -> None:
@@ -340,13 +419,17 @@ def _gs_request(params: dict[str, Any], headers: dict[str, str]) -> dict[str, An
         "User-Agent": anisette.gsa_user_agent() or _GS_USER_AGENT,
         "X-MMe-Client-Info": _gsa_client_info(headers.get("X-MMe-Client-Info", "")),
     }
-    resp = _gsa_http(
-        "POST",
-        _GS_ENDPOINT,
-        headers=req_headers,
-        data=plistlib.dumps(body),
-    )
-    _trace(f"GsService2/{params.get('o', '?')}", resp)
+    operation = str(params.get("o", "?"))
+    with _gsa_request_context(
+        f"GsService2/{operation}", retry_connection=(operation == "init")
+    ):
+        resp = _gsa_http(
+            "POST",
+            _GS_ENDPOINT,
+            headers=req_headers,
+            data=plistlib.dumps(body),
+        )
+    _trace(f"GsService2/{operation}", resp)
     return _parse_gs_response(resp)
 
 
@@ -495,11 +578,12 @@ def _trigger_trusted(adsid: str, idms_token: str, headers: dict[str, str]) -> No
     in the UI while Apple had actually rejected the request with HTTP 500 over a bad
     ``X-Apple-Locale``.
     """
-    resp = _gsa_http(
-        "GET",
-        _TRUSTED_TRIGGER,
-        headers=_twofa_headers(adsid, idms_token, headers),
-    )
+    with _gsa_request_context("trusteddevice/trigger", retry_connection=False):
+        resp = _gsa_http(
+            "GET",
+            _TRUSTED_TRIGGER,
+            headers=_twofa_headers(adsid, idms_token, headers),
+        )
     _trace("trusteddevice/trigger", resp)
     if resp.status_code != 200:
         raise GsaError(
@@ -511,7 +595,8 @@ def _trigger_trusted(adsid: str, idms_token: str, headers: dict[str, str]) -> No
 def _submit_trusted(adsid: str, idms_token: str, code: str, headers: dict[str, str]) -> None:
     req_headers = _twofa_headers(adsid, idms_token, headers)
     req_headers["security-code"] = code
-    resp = _gsa_http("GET", _VALIDATE, headers=req_headers)
+    with _gsa_request_context("trusteddevice/validate", retry_connection=False):
+        resp = _gsa_http("GET", _VALIDATE, headers=req_headers)
     _trace("trusteddevice/validate", resp)
     _raise_for_gsa_http(resp)
     _check(_parse_gsa_plist(resp.content))
@@ -549,6 +634,61 @@ def _sms_body(code: str | None = None, phone_id: int = _DEFAULT_PHONE_ID) -> byt
     return json.dumps(payload).encode("utf-8")
 
 
+def _valid_phone_id(value: Any) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool):
+        return value
+    return None
+
+
+def _auth_phone_challenge(
+    adsid: str, idms_token: str, headers: dict[str, str]
+) -> tuple[list[dict[str, Any]], int | None]:
+    """Fetch trusted numbers and detect when ``GET /auth`` already sent an SMS code.
+
+    On SMS-only accounts Apple answers ``GET /auth`` with ``HTTP 201`` and an active
+    ``securityCode`` payload, having already dispatched the text message. Sending
+    ``PUT /auth/verify/phone`` afterwards triggers a second, duplicate SMS code.
+    """
+    try:
+        with _gsa_request_context("auth/numbers", retry_connection=True):
+            resp = _gsa_http("GET", _AUTH_INFO, headers=_sms_headers(adsid, idms_token, headers))
+    except Exception:  # noqa: BLE001 - the trigger below still has a sensible default
+        return [], None
+    _trace("auth/numbers", resp)
+    try:
+        parsed = json.loads(resp.content)
+    except Exception:  # noqa: BLE001 - an HTML page or an empty body
+        return [], None
+    if not isinstance(parsed, dict):
+        return [], None
+    listed = parsed.get("trustedPhoneNumbers")
+    numbers = (
+        [
+            item
+            for item in listed
+            if isinstance(item, dict) and _valid_phone_id(item.get("id")) is not None
+        ]
+        if isinstance(listed, list)
+        else []
+    )
+    code = parsed.get("securityCode")
+    blocked = ("tooManyCodesValidated", "securityCodeLocked", "securityCodeCooldown")
+    if (
+        resp.status_code == 201
+        and parsed.get("mode") == "sms"
+        and isinstance(code, dict)
+        and not any(code.get(flag) for flag in blocked)
+    ):
+        for key in ("phoneNumber", "trustedPhoneNumber"):
+            entry = parsed.get(key)
+            if isinstance(entry, dict):
+                sent_id = _valid_phone_id(entry.get("id"))
+                if sent_id is not None:
+                    return numbers, sent_id
+        return numbers, _pick_phone_id(numbers)
+    return numbers, None
+
+
 def _trusted_phone_numbers(
     adsid: str, idms_token: str, headers: dict[str, str]
 ) -> list[dict[str, Any]]:
@@ -558,25 +698,8 @@ def _trusted_phone_numbers(
     ``pushMode``. Asking is best effort: a failure here must not stop a sign-in that would work
     with the default id.
     """
-    try:
-        resp = _gsa_http("GET", _AUTH_INFO, headers=_sms_headers(adsid, idms_token, headers))
-    except Exception:  # noqa: BLE001 - the trigger below still has a sensible default
-        return []
-    _trace("auth/numbers", resp)
-    try:
-        parsed = json.loads(resp.content)
-    except Exception:  # noqa: BLE001 - an HTML page or an empty body
-        return []
-    listed = parsed.get("trustedPhoneNumbers") if isinstance(parsed, dict) else None
-    if not isinstance(listed, list):
-        return []
-    return [
-        item
-        for item in listed
-        if isinstance(item, dict)
-        and isinstance(item.get("id"), int)
-        and not isinstance(item.get("id"), bool)
-    ]
+    numbers, _ = _auth_phone_challenge(adsid, idms_token, headers)
+    return numbers
 
 
 def _pick_phone_id(numbers: list[dict[str, Any]]) -> int:
@@ -619,13 +742,17 @@ def _trigger_sms(adsid: str, idms_token: str, headers: dict[str, str]) -> int:
     trailing slash is HTTP 405. HTTP 423 means Apple already sent codes
     (``tooManyCodesSent``); the user should enter the last one.
     """
-    phone_id = _pick_phone_id(_trusted_phone_numbers(adsid, idms_token, headers))
-    resp = _gsa_http(
-        "PUT",
-        _SMS_ENDPOINT,
-        headers=_sms_headers(adsid, idms_token, headers),
-        data=_sms_body(phone_id=phone_id),
-    )
+    numbers, already_sent_id = _auth_phone_challenge(adsid, idms_token, headers)
+    if already_sent_id is not None:
+        return already_sent_id
+    phone_id = _pick_phone_id(numbers)
+    with _gsa_request_context("sms/trigger", retry_connection=False):
+        resp = _gsa_http(
+            "PUT",
+            _SMS_ENDPOINT,
+            headers=_sms_headers(adsid, idms_token, headers),
+            data=_sms_body(phone_id=phone_id),
+        )
     _trace("sms/trigger", resp)
     if _gsa_spent_connection(resp):
         _raise_for_gsa_http(resp)
@@ -687,12 +814,13 @@ def _submit_sms(
     headers: dict[str, str],
     phone_id: int = _DEFAULT_PHONE_ID,
 ) -> None:
-    resp = _gsa_http(
-        "POST",
-        _SMS_SUBMIT,
-        headers=_sms_headers(adsid, idms_token, headers),
-        data=_sms_body(code, phone_id),
-    )
+    with _gsa_request_context("sms/submit", retry_connection=False):
+        resp = _gsa_http(
+            "POST",
+            _SMS_SUBMIT,
+            headers=_sms_headers(adsid, idms_token, headers),
+            data=_sms_body(code, phone_id),
+        )
     _trace("sms/submit", resp)
     if _gsa_spent_connection(resp):
         _raise_for_gsa_http(resp)
