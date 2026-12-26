@@ -241,7 +241,7 @@ def apple(monkeypatch: pytest.MonkeyPatch) -> AppleRecorder:
 
 @pytest.fixture
 def provider(service: FakeService, apple: AppleRecorder) -> RemoteAnisette:
-    return RemoteAnisette(servers=(service.url,))
+    return RemoteAnisette(servers=(service.url,), client_info_override=None)
 
 
 def _state_file():
@@ -281,7 +281,7 @@ def test_first_fetch_provisions_through_the_service_and_returns_headers(
     assert headers["X-Apple-I-MD-RINFO"] == "17106176"
     assert headers["X-Apple-I-MD-LU"] == hashlib.sha256(identifier).hexdigest()
     assert headers["X-Mme-Device-Id"] == str(uuid.UUID(bytes=identifier))
-    assert headers["X-Apple-I-SRL-NO"] == "0"
+    assert headers["X-Apple-I-SRL-NO"] == anisette_remote.SERIAL_NUMBER
     assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", headers["X-Apple-I-Client-Time"])
     assert fetched.identity.client_info == CLIENT_INFO
     assert fetched.identity.user_agent == USER_AGENT
@@ -425,7 +425,7 @@ def test_a_server_that_is_down_falls_back_without_error(service: FakeService, ap
 def test_a_malformed_client_identity_is_refused(service: FakeService, apple: AppleRecorder, bad: Any) -> None:
     service.client_info = bad
     with pytest.raises(AnisetteError, match="Could not reach any anisette service"):
-        RemoteAnisette(servers=(service.url,)).fetch()
+        RemoteAnisette(servers=(service.url,), client_info_override=None).fetch()
     assert service.sessions == 0  # never got as far as provisioning with a bad identity
 
 
@@ -566,3 +566,16 @@ def test_parse_identity_normalizes_macos_os_token() -> None:
         "<Mac15,7> <Mac OS X;27.0;26A5378j> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
     )
     assert identity.user_agent == "akd/1.0 CFNetwork/808.1.4"
+
+
+def test_default_provider_uses_coherent_mac_identity_and_serial_number(
+    service: FakeService, apple: AppleRecorder
+) -> None:
+    """Issues #28/#29 (isideload 1.0.1): default identity + C02000000000 serial number."""
+    fetched = RemoteAnisette(servers=(service.url,)).fetch()
+    assert fetched.identity.client_info == anisette_remote.DEFAULT_CLIENT_INFO
+    assert fetched.identity.user_agent == anisette_remote.DEFAULT_USER_AGENT
+    assert fetched.headers["X-Apple-I-SRL-NO"] == "C02000000000"
+    for call in apple.calls:
+        assert call["client_info"] == anisette_remote.DEFAULT_CLIENT_INFO
+        assert call["user_agent"] == anisette_remote.DEFAULT_USER_AGENT

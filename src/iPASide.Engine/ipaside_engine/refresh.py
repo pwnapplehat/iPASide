@@ -6,8 +6,9 @@ sideload - the source IPA plus the exact options it was signed with - so the app
 can re-sign and reinstall it before it expires, either on demand from the UI or
 from a scheduled background task.
 
-The registry is a single JSON file keyed by installed bundle id. It holds no
-secrets (only paths + option flags + timestamps).
+The registry is a single JSON file keyed by ``<bundle_id>@<udid>`` (falling
+back to bare ``bundle_id`` for legacy records that predate per-device keying).
+It holds no secrets (only paths + option flags + timestamps).
 """
 
 from __future__ import annotations
@@ -61,25 +62,74 @@ def profile_expiration(profile_bytes: bytes) -> datetime.datetime | None:
     return None
 
 
+def _record_key(bundle_id: str, udid: str | None) -> str:
+    if isinstance(udid, str) and udid:
+        return f"{bundle_id}@{udid}"
+    return bundle_id
+
+
+def _is_legacy_match(entry: Any, bundle_id: str, udid: str) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    existing_udid = entry.get("udid")
+    return existing_udid is None or existing_udid == udid
+
+
 def record(entry: dict[str, Any]) -> dict[str, Any]:
-    """Upsert a sideload record, keyed by its installed bundle id."""
+    """Upsert a sideload record, keyed per ``(bundle_id, udid)``."""
     data = _load()
-    data[entry["bundle_id"]] = entry
+    bundle_id = entry["bundle_id"]
+    udid = entry.get("udid")
+    key = _record_key(bundle_id, udid)
+    if isinstance(udid, str) and udid and bundle_id in data:
+        if _is_legacy_match(data[bundle_id], bundle_id, udid):
+            del data[bundle_id]
+    data[key] = entry
     _save(data)
     return entry
 
 
-def get(bundle_id: str) -> dict[str, Any] | None:
-    return _load().get(bundle_id)
-
-
-def forget(bundle_id: str) -> bool:
+def get(bundle_id: str, udid: str | None = None) -> dict[str, Any] | None:
     data = _load()
-    if bundle_id in data:
-        del data[bundle_id]
+    if isinstance(udid, str) and udid:
+        scoped = data.get(_record_key(bundle_id, udid))
+        if isinstance(scoped, dict):
+            return scoped
+        legacy = data.get(bundle_id)
+        if _is_legacy_match(legacy, bundle_id, udid):
+            return legacy
+        return None
+    direct = data.get(bundle_id)
+    if isinstance(direct, dict):
+        return direct
+    for entry in data.values():
+        if isinstance(entry, dict) and entry.get("bundle_id") == bundle_id:
+            return entry
+    return None
+
+
+def forget(bundle_id: str, udid: str | None = None) -> bool:
+    data = _load()
+    removed = False
+    if isinstance(udid, str) and udid:
+        key = _record_key(bundle_id, udid)
+        if key in data:
+            del data[key]
+            removed = True
+        if bundle_id in data and _is_legacy_match(data[bundle_id], bundle_id, udid):
+            del data[bundle_id]
+            removed = True
+    else:
+        for key in list(data):
+            entry = data[key]
+            if key == bundle_id or (
+                isinstance(entry, dict) and entry.get("bundle_id") == bundle_id
+            ):
+                del data[key]
+                removed = True
+    if removed:
         _save(data)
-        return True
-    return False
+    return removed
 
 
 def _days_left(expires_at: str | None) -> float | None:
@@ -94,10 +144,14 @@ def _days_left(expires_at: str | None) -> float | None:
     return round((expiry - _now()).total_seconds() / 86400, 2)
 
 
-def records() -> list[dict[str, Any]]:
-    """All recorded sideloads, annotated with ``days_left`` + ``expired``, soonest first."""
+def records(udid: str | None = None) -> list[dict[str, Any]]:
+    """All recorded sideloads (optionally for one ``udid``), soonest first."""
     out: list[dict[str, Any]] = []
     for entry in _load().values():
+        if not isinstance(entry, dict):
+            continue
+        if isinstance(udid, str) and udid and entry.get("udid") != udid:
+            continue
         item = dict(entry)
         days = _days_left(entry.get("expires_at"))
         item["days_left"] = days
@@ -107,9 +161,9 @@ def records() -> list[dict[str, Any]]:
     return out
 
 
-def due(within_days: float = 2.0) -> list[dict[str, Any]]:
+def due(within_days: float = 2.0, udid: str | None = None) -> list[dict[str, Any]]:
     """Records whose profile expires within ``within_days`` (or already has)."""
     return [
-        r for r in records()
+        r for r in records(udid=udid)
         if r.get("days_left") is not None and r["days_left"] <= within_days
     ]

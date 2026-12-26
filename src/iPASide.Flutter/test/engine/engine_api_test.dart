@@ -802,7 +802,29 @@ void main() {
       expect(
         runner.lastArgs,
         isNot(contains('--udid')),
-        reason: 'refresh does not accept one',
+        reason: 'omitting udid leaves refresh unscoped',
+      );
+    });
+
+    test('refresh and forget accept an optional device udid', () async {
+      final _FakeRunner runner = _FakeRunner(
+        result: const EngineResult(
+          ok: true,
+          data: <String, dynamic>{'refreshed': <dynamic>[]},
+        ),
+      );
+      final EngineApi api = EngineApi(runner);
+
+      await api.refresh(bundleId: 'com.example.app', udid: 'UDID-A');
+      expect(
+        runner.lastArgs,
+        <String>['refresh', '--bundle-id', 'com.example.app', '--udid', 'UDID-A'],
+      );
+
+      await api.forget('com.example.app', udid: 'UDID-A');
+      expect(
+        runner.lastArgs,
+        <String>['forget', 'com.example.app', '--udid', 'UDID-A'],
       );
     });
 

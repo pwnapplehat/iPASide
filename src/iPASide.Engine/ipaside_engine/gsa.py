@@ -73,7 +73,8 @@ _SMS_CODE_STILL_VALID = frozenset({"-22979", "-22981"})
 
 _GS_USER_AGENT = "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"
 _XCODE_APP_INFO = "com.apple.gs.xcode.auth"
-_XCODE_VERSION = "11.2 (11B41)"
+_XCODE_VERSION = "27.0 (27A5218g)"
+_DEFAULT_SERIAL_NO = "C02000000000"
 _TIMEOUT = 30
 # Apple's GsService2 edge refuses any client token matching this (HTML 503).
 # Version does not matter; the substring ``com.apple.dt.Xcode`` is enough.
@@ -99,6 +100,9 @@ _AU_SMS = "secondaryAuth"
 #: ``ec`` of ``init`` for an account that wants a newer macOS than the identity claims: "A Mac with
 #: macOS version 10.13 or later is required to sign in with this Apple Account."
 _EC_NEWER_MAC_REQUIRED = -23782
+#: ``ec`` of ``init`` when Apple rejects the anisette/environment pair ("possible environment
+#: mismatch"). Resetting the remote anisette state and re-provisioning once recovers cleanly.
+_EC_ENV_MISMATCH = -29004
 #: ``au == "repair"`` means the account has no second factor set up; it is not a challenge.
 _AU_NO_SECOND_FACTOR = "repair"
 
@@ -117,7 +121,13 @@ class GsaError(EngineError):
 # Request plumbing
 # --------------------------------------------------------------------------- #
 def _cpd(headers: dict[str, str]) -> dict[str, Any]:
-    """Client-provided data: flags + anisette (client-info goes in headers)."""
+    """Client-provided data: flags + anisette (client-info goes in headers).
+
+    ``X-Apple-I-MD-RINFO`` is omitted from ``cpd`` (matching ``nab138/isideload``):
+    sending the remote anisette server's routing info in ``cpd`` alongside a
+    modern Mac ``X-MMe-Client-Info`` triggers Apple ``-29004`` (environment
+    mismatch, hsc 433; live-verified 2026-12-26).
+    """
     cpd: dict[str, Any] = {
         "bootstrap": True,
         "icscrec": True,
@@ -127,7 +137,7 @@ def _cpd(headers: dict[str, str]) -> dict[str, Any]:
         "loc": headers.get("X-Apple-Locale", "en_US"),
     }
     for key, value in headers.items():
-        if key != "X-MMe-Client-Info":
+        if key not in ("X-MMe-Client-Info", "X-Apple-I-MD-RINFO"):
             cpd[key] = value
     return cpd
 
@@ -415,9 +425,12 @@ def _gs_request(params: dict[str, Any], headers: dict[str, str]) -> dict[str, An
     }
     req_headers = {
         "Content-Type": "text/x-xml-plist",
-        "Accept": "*/*",
+        "Accept": "text/x-xml-plist",
         "User-Agent": anisette.gsa_user_agent() or _GS_USER_AGENT,
         "X-MMe-Client-Info": _gsa_client_info(headers.get("X-MMe-Client-Info", "")),
+        "X-Apple-App-Info": _XCODE_APP_INFO,
+        "X-Xcode-Version": _XCODE_VERSION,
+        "X-Apple-I-SRL-NO": headers.get("X-Apple-I-SRL-NO") or _DEFAULT_SERIAL_NO,
     }
     operation = str(params.get("o", "?"))
     with _gsa_request_context(
@@ -506,6 +519,16 @@ def _authenticate_once(
 
     init_params = {"A2k": a_pub, "ps": ["s2k", "s2k_fo"], "u": email, "o": "init"}
     init = _gs_request(init_params, headers)
+    if _init_ec(init) == _EC_ENV_MISMATCH and anisette.provider_name() == "remote":
+        # Apple rejected the provisioned identity as an environment mismatch (-29004);
+        # drop the cached remote anisette state, re-provision once, and retry init.
+        from . import anisette_remote
+
+        anisette_remote.reset_state()
+        fresh = anisette.get_headers()
+        headers.clear()
+        headers.update(fresh)
+        init = _gs_request(init_params, headers)
     if _init_ec(init) == _EC_NEWER_MAC_REQUIRED and anisette.use_newer_mac_identity():
         # The services' Mac identity says macOS 10.12.6 and this account wants 10.13 or later.
         # Present a newer one and ask again; ``headers`` is updated in place so the rest of this

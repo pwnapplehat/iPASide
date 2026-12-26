@@ -755,3 +755,75 @@ def test_transient_html_503_retries_with_backoff_up_to_limit(
     assert body["Status"]["ec"] == 0
     assert calls["n"] == 3
     assert sleeps == list(gsa._TRANSIENT_RETRY_DELAYS[:2])
+
+
+def test_gs_request_sends_serial_app_info_and_xcode_version_headers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, str] = {}
+
+    def fake_http(
+        method: str, url: str, *, headers: dict[str, str], data: bytes | None = None
+    ) -> MagicMock:
+        captured.update(headers)
+        return _plist_response({"ec": 0})
+
+    monkeypatch.setattr(gsa, "_gsa_http", fake_http)
+    gsa._gs_request(
+        {"o": "init", "u": "probe@example.invalid"},
+        {**_ANISETTES, "X-Apple-I-SRL-NO": "C02000000000"},
+    )
+    assert captured["X-Apple-I-SRL-NO"] == "C02000000000"
+    assert captured["X-Apple-App-Info"] == "com.apple.gs.xcode.auth"
+    assert captured["X-Xcode-Version"] == "27.0 (27A5218g)"
+    assert captured["Accept"] == "text/x-xml-plist"
+
+
+def test_env_mismatch_29004_resets_remote_state_and_retries_init_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ipaside_engine import anisette_remote
+
+    resets = {"n": 0}
+    seen: list[dict[str, str]] = []
+    replies = [
+        {"Status": {"ec": -29004, "em": "environment mismatch", "hsc": 433}},
+        {"Status": {"ec": -20101, "em": "bad password", "hsc": 200}},
+    ]
+
+    def fake_gs(params: dict[str, Any], headers: dict[str, str]) -> dict[str, Any]:
+        seen.append(dict(headers))
+        return replies[len(seen) - 1]
+
+    monkeypatch.setattr(gsa.anisette, "provider_name", lambda: "remote")
+    monkeypatch.setattr(
+        anisette_remote, "reset_state", lambda: resets.__setitem__("n", resets["n"] + 1)
+    )
+    monkeypatch.setattr(
+        gsa.anisette,
+        "get_headers",
+        lambda: {"X-MMe-Client-Info": "fresh-ci", "X-Apple-I-SRL-NO": "C02000000000"},
+    )
+    monkeypatch.setattr(gsa, "_gs_request", fake_gs)
+
+    headers = {"X-MMe-Client-Info": "old-ci"}
+    with pytest.raises(gsa.GsaError, match="-20101"):
+        gsa._authenticate_once("me@example.com", "pw", headers)
+    assert resets["n"] == 1
+    assert len(seen) == 2
+    assert headers["X-MMe-Client-Info"] == "fresh-ci"
+
+
+def test_cpd_omits_client_info_and_rinfo() -> None:
+    """Issues #28/#29: X-Apple-I-MD-RINFO in cpd triggers -29004 with modern Mac identity."""
+    cpd = gsa._cpd({
+        "X-MMe-Client-Info": "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>",
+        "X-Apple-I-MD-RINFO": "17106176",
+        "X-Apple-I-MD": "otp",
+        "X-Apple-I-MD-M": "mid",
+        "X-Apple-Locale": "en_US",
+    })
+    assert "X-MMe-Client-Info" not in cpd
+    assert "X-Apple-I-MD-RINFO" not in cpd
+    assert cpd["X-Apple-I-MD"] == "otp"
+    assert cpd["X-Apple-I-MD-M"] == "mid"

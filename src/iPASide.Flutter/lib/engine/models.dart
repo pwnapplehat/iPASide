@@ -405,6 +405,7 @@ class InstallRecord {
     this.expired = false,
     this.options,
     this.udid,
+    this.deviceName,
   });
 
   /// Parses one element of the `installs` array.
@@ -418,6 +419,7 @@ class InstallRecord {
       expired: jsonBool(json, 'expired'),
       options: options == null ? null : InstallOptions.fromJson(options),
       udid: jsonString(json, 'udid'),
+      deviceName: jsonString(json, 'device_name'),
     );
   }
 
@@ -442,8 +444,11 @@ class InstallRecord {
   /// The device this app was installed onto.
   ///
   /// Row actions are issued against this rather than whichever device happens to
-  /// be selected now, so removing an app cannot uninstall it from another phone.
+  /// be selected now, so refreshing or removing an app cannot target another phone.
   final String? udid;
+
+  /// Human-readable device name recorded at sideload time, if known.
+  final String? deviceName;
 
   @override
   bool operator ==(Object other) =>
@@ -454,14 +459,17 @@ class InstallRecord {
           other.icon == icon &&
           other.daysLeft == daysLeft &&
           other.expired == expired &&
-          other.options == options;
+          other.options == options &&
+          other.udid == udid &&
+          other.deviceName == deviceName;
 
   @override
   int get hashCode =>
-      Object.hash(bundleId, name, icon, daysLeft, expired, options);
+      Object.hash(bundleId, name, icon, daysLeft, expired, options, udid, deviceName);
 
   @override
   String toString() => 'InstallRecord(bundleId: $bundleId, name: $name, '
+      'udid: $udid, deviceName: $deviceName, '
       'daysLeft: $daysLeft, expired: $expired, options: $options, '
       'icon: ${_describeIcon(icon)})';
 }
@@ -469,17 +477,21 @@ class InstallRecord {
 /// Per-app outcome inside a [RefreshSummary].
 class RefreshEntry {
   /// Creates a per-app refresh outcome.
-  const RefreshEntry({this.bundleId, this.status, this.error});
+  const RefreshEntry({this.bundleId, this.udid, this.status, this.error});
 
   /// Parses one element of the `refreshed` array.
   factory RefreshEntry.fromJson(Map<String, dynamic> json) => RefreshEntry(
         bundleId: jsonString(json, 'bundle_id'),
+        udid: jsonString(json, 'udid'),
         status: jsonString(json, 'status'),
         error: jsonString(json, 'error'),
       );
 
   /// The app that was refreshed.
   final String? bundleId;
+
+  /// The device the record belongs to, when present.
+  final String? udid;
 
   /// `refreshed`, `skipped`, `error`, ...
   final String? status;
@@ -492,15 +504,16 @@ class RefreshEntry {
       identical(this, other) ||
       other is RefreshEntry &&
           other.bundleId == bundleId &&
+          other.udid == udid &&
           other.status == status &&
           other.error == error;
 
   @override
-  int get hashCode => Object.hash(bundleId, status, error);
+  int get hashCode => Object.hash(bundleId, udid, status, error);
 
   @override
   String toString() =>
-      'RefreshEntry(bundleId: $bundleId, status: $status, error: $error)';
+      'RefreshEntry(bundleId: $bundleId, udid: $udid, status: $status, error: $error)';
 }
 
 /// Result of `refresh`.
@@ -2425,7 +2438,13 @@ class SideloadOptions {
 /// pinned final 100).
 class SideloadProgress {
   /// Creates a progress event.
-  const SideloadProgress({this.phase, this.percent, this.step, this.bundleId});
+  const SideloadProgress({
+    this.phase,
+    this.percent,
+    this.step,
+    this.bundleId,
+    this.udid,
+  });
 
   /// `provision`, `sign`, `install`, ...
   final String? phase;
@@ -2439,6 +2458,9 @@ class SideloadProgress {
   /// The app being sideloaded, once known.
   final String? bundleId;
 
+  /// The device being targeted, when the engine reports it.
+  final String? udid;
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -2446,14 +2468,15 @@ class SideloadProgress {
           other.phase == phase &&
           other.percent == percent &&
           other.step == step &&
-          other.bundleId == bundleId;
+          other.bundleId == bundleId &&
+          other.udid == udid;
 
   @override
-  int get hashCode => Object.hash(phase, percent, step, bundleId);
+  int get hashCode => Object.hash(phase, percent, step, bundleId, udid);
 
   @override
   String toString() => 'SideloadProgress(phase: $phase, percent: $percent, '
-      'step: $step, bundleId: $bundleId)';
+      'step: $step, bundleId: $bundleId, udid: $udid)';
 }
 
 /// The one jailbreak iPASide offers to install: Dopamine.

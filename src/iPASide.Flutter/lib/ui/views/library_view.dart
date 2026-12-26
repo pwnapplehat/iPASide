@@ -95,7 +95,7 @@ class _LibraryBody extends StatelessWidget {
               for (int i = 0; i < vm.rows.length; i++) ...[
                 SizedBox(height: i == 0 ? Space.s4 : Space.s2),
                 Entrance(
-                  key: ValueKey<String>(vm.rows[i].bundleId),
+                  key: ValueKey<String>(vm.rows[i].key),
                   index: math.min(i + 2, _maxStagger),
                   child: _LibraryRowTile(vm: vm, row: vm.rows[i]),
                 ),
@@ -199,6 +199,27 @@ class _LibraryRowTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
+              if (row.deviceLabel != null) ...[
+                const SizedBox(height: Space.s1),
+                Row(
+                  children: [
+                    Icon(
+                      Icons.smartphone_rounded,
+                      size: 13,
+                      color: context.palette.textSecondary,
+                    ),
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        row.deviceLabel!,
+                        style: context.t.smallMuted,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),

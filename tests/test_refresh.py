@@ -55,3 +55,42 @@ def test_profile_expiration_parses_cms_embedded_plist():
 
 def test_profile_expiration_missing_returns_none():
     assert refresh.profile_expiration(b"not a provisioning profile") is None
+
+
+def test_same_bundle_tracked_separately_per_device(isolated_data):
+    refresh.record({"bundle_id": "com.x", "name": "X", "udid": "UDID-A", "device_name": "Phone A", "expires_at": _iso(5)})
+    refresh.record({"bundle_id": "com.x", "name": "X", "udid": "UDID-B", "device_name": "Phone B", "expires_at": _iso(3)})
+    all_records = refresh.records()
+    assert len(all_records) == 2
+    assert {r["udid"] for r in all_records} == {"UDID-A", "UDID-B"}
+    assert refresh.get("com.x", udid="UDID-A")["device_name"] == "Phone A"
+    assert refresh.get("com.x", udid="UDID-B")["device_name"] == "Phone B"
+    assert refresh.get("com.x", udid="UDID-C") is None
+    assert [r["udid"] for r in refresh.records(udid="UDID-A")] == ["UDID-A"]
+    assert [r["udid"] for r in refresh.due(4.0, udid="UDID-B")] == ["UDID-B"]
+    assert refresh.due(4.0, udid="UDID-A") == []
+
+
+def test_forget_scoped_to_one_device_leaves_other_device(isolated_data):
+    refresh.record({"bundle_id": "com.x", "udid": "UDID-A", "expires_at": _iso(5)})
+    refresh.record({"bundle_id": "com.x", "udid": "UDID-B", "expires_at": _iso(5)})
+    assert refresh.forget("com.x", udid="UDID-A") is True
+    assert refresh.get("com.x", udid="UDID-A") is None
+    assert refresh.get("com.x", udid="UDID-B") is not None
+    assert refresh.forget("com.x") is True
+    assert refresh.records() == []
+
+
+def test_legacy_unscoped_record_migrates_without_duplicate(isolated_data):
+    import json
+    from ipaside_engine import paths
+
+    paths.installs_file().write_text(
+        json.dumps({"com.x": {"bundle_id": "com.x", "name": "X", "udid": "UDID-A", "expires_at": _iso(4)}}),
+        encoding="utf-8",
+    )
+    assert refresh.get("com.x", udid="UDID-A")["name"] == "X"
+    assert refresh.get("com.x", udid="UDID-B") is None
+    refresh.record({"bundle_id": "com.x", "name": "X2", "udid": "UDID-A", "expires_at": _iso(7)})
+    assert len(refresh.records()) == 1
+    assert refresh.get("com.x", udid="UDID-A")["name"] == "X2"

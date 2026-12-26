@@ -4,6 +4,13 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.2.21] - 2026-12-26
+
+### Fixed
+
+- **Apple ID sign-in errors `-29004` ("possible environment mismatch") and `-20970` on valid accounts (issues #28, #29).** Omitted `X-Apple-I-MD-RINFO` from GrandSlam `cpd`, switched remote Mac anisette to a coherent modern Mac identity (`MacBookPro17,1`, `Mac OS X;27.2.1;26B131`, `Darwin/27.2.0`) with a valid Mac serial number (`C02000000000`) and `GsService2` headers (`X-Apple-I-SRL-NO`, `X-Apple-App-Info`, `X-Xcode-Version`), bumped the remote anisette state file to `remote-v3-2.json` for a clean re-provision, added `ani.iloader.app` to the fallback list, and added a one-time reset + re-provision retry if `-29004` occurs.
+- **Library per-device tracking and Refresh targeting (issue #27).** Sideload records are now keyed per device (`<bundle_id>@<udid>`, backward-compatible with legacy records), store `device_name`, and display the device name on each Library row. Single-app Refresh and Remove now pass `--udid` so multi-device setups always target the exact phone each row belongs to.
+
 ## [1.2.20] - 2026-12-24
 
 ### Fixed

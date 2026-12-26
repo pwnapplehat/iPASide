@@ -18,19 +18,26 @@ import 'sideload_progress_state.dart';
 /// list. The busy flags are library-private so only [LibraryViewModel] can move
 /// a row between states.
 class LibraryRow {
-  LibraryRow._(InstallRecord record, IconCache icons)
+  LibraryRow._(InstallRecord record, IconCache icons, DeviceSelection devices)
       : bundleId = record.bundleId ?? '',
         name = _nameFor(record),
         subtitle = _subtitleFor(record),
         iconBytes = icons.bytesFor(record.icon),
         udid = record.udid,
+        deviceLabel = _deviceLabelFor(record, devices),
         _pill = ExpiryPills.classifyRecord(record);
 
-  /// Installed bundle identifier; the key every row action is issued against.
+  /// Installed bundle identifier; combined with [udid], identifies the record.
   final String bundleId;
 
   /// The device this app was installed onto, when the record names one.
   final String? udid;
+
+  /// Human-readable device label for this record, or null when unrecorded.
+  final String? deviceLabel;
+
+  /// Stable per-device row key.
+  String get key => udid == null || udid!.isEmpty ? bundleId : '$bundleId@$udid';
 
   /// Display name recorded at sideload time, falling back to [bundleId].
   final String name;
@@ -91,6 +98,19 @@ class LibraryRow {
     return tweaks > 0
         ? '$bundleId \u00B7 $tweaks tweak${tweaks == 1 ? '' : 's'}'
         : bundleId;
+  }
+
+  static String? _deviceLabelFor(InstallRecord record, DeviceSelection devices) {
+    final String? udid = record.udid;
+    if (udid == null || udid.isEmpty) return null;
+    final String? recorded = record.deviceName;
+    if (recorded != null && recorded.isNotEmpty) return recorded;
+    for (final DeviceTarget device in devices.devices) {
+      if (device.udid == udid) return device.label;
+    }
+    return udid.length > 14
+        ? '${udid.substring(0, 8)}\u2026${udid.substring(udid.length - 4)}'
+        : udid;
   }
 }
 
@@ -173,7 +193,7 @@ class LibraryViewModel extends BaseViewModel {
         // refresh-all shows its progress on the row being worked on rather than
         // leaving the whole list sitting under one anonymous spinner.
         onProgress: (SideloadProgress progress) {
-          final LibraryRow? row = _rowFor(progress.bundleId);
+          final LibraryRow? row = _rowFor(progress.bundleId, progress.udid);
           if (row == null) return;
           if (!row._isRefreshing) {
             row._isRefreshing = true; // its turn has come round
@@ -208,8 +228,14 @@ class LibraryViewModel extends BaseViewModel {
   }
 
   /// The row a progress frame belongs to, or null if it names no app we hold.
-  LibraryRow? _rowFor(String? bundleId) {
+  LibraryRow? _rowFor(String? bundleId, [String? udid]) {
     if (bundleId == null) return null;
+    if (udid != null && udid.isNotEmpty) {
+      for (final LibraryRow row in _rows) {
+        if (row.bundleId == bundleId && row.udid == udid) return row;
+      }
+      return null;
+    }
     for (final LibraryRow row in _rows) {
       if (row.bundleId == bundleId) return row;
     }
@@ -235,6 +261,7 @@ class LibraryViewModel extends BaseViewModel {
     try {
       final RefreshSummary summary = await _engine.refresh(
         bundleId: row.bundleId,
+        udid: row.udid,
         keepSigned: signed.keep,
         signedDirectory: signed.directory,
         connection: _devices.connectionArg,
@@ -298,7 +325,7 @@ class LibraryViewModel extends BaseViewModel {
       }
 
       try {
-        await _engine.forget(row.bundleId);
+        await _engine.forget(row.bundleId, udid: row.udid);
       } catch (error) {
         // Best-effort as well.
         if (BaseViewModel.isShutdown(error)) return;
@@ -317,7 +344,7 @@ class LibraryViewModel extends BaseViewModel {
       _error = null;
       _rows = <LibraryRow>[
         for (final InstallRecord record in records)
-          LibraryRow._(record, _icons),
+          LibraryRow._(record, _icons, _devices),
       ];
       _hasItems = _rows.isNotEmpty;
       _isEmpty = _rows.isEmpty;

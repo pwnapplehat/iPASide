@@ -520,12 +520,15 @@ def run_sideload(
     except OSError:
         pass
 
+    raw_device_name = device_values.get("DeviceName")
+    device_name = raw_device_name if isinstance(raw_device_name, str) and raw_device_name else None
     result = {
         "status": "installed",
         "bundle_id": target_bundle_id,
         "name": app_name,
         "icon": info.get("icon"),
         "udid": udid,
+        "device_name": device_name,
         "team_id": bundle.get("team_id"),
         "source_ipa": str(Path(ipa_path).resolve()),
         "signed_ipa": output if keep_signed else None,

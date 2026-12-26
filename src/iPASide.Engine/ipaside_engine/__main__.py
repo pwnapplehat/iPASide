@@ -391,12 +391,14 @@ def _cmd_sign(args: argparse.Namespace) -> int:
     return 0
 
 
-def _progress_to_stderr(bundle_id: str | None = None):
+def _progress_to_stderr(bundle_id: str | None = None, udid: str | None = None):
     """Return an on_progress callback that streams JSON progress events on stderr."""
     def emit(phase_name: str, percent: Any = None, step: str | None = None) -> None:
         event = {"event": "progress", "phase": phase_name, "percent": percent, "step": step}
         if bundle_id:
             event["bundle_id"] = bundle_id
+        if udid:
+            event["udid"] = udid
         print(json.dumps(event), file=sys.stderr, flush=True)
     return emit
 
@@ -687,38 +689,53 @@ def _cmd_installs(args: argparse.Namespace) -> int:
             state = f"{days:g} days left"
         else:
             state = "unknown"
-        print(f"{record['bundle_id']:<45} {record.get('name', '')}  [{state}]")
+        udid = record.get("udid") or ""
+        device_label = record.get("device_name") or (
+            f"{udid[:8]}…{udid[-4:]}" if len(udid) > 14 else udid
+        )
+        suffix = f"  ({device_label})" if device_label else ""
+        print(f"{record['bundle_id']:<45} {record.get('name', '')}{suffix}  [{state}]")
     return 0
 
 
 def _cmd_refresh(args: argparse.Namespace) -> int:
     if args.bundle_id:
-        targets = [r for r in refresh.records() if r["bundle_id"] == args.bundle_id]
+        targets = [
+            r for r in refresh.records(udid=args.udid)
+            if r["bundle_id"] == args.bundle_id
+        ]
         if not targets:
             msg = f"'{args.bundle_id}' is not a recorded sideload."
             _emit(args, {"status": "error", "error": msg}) if args.json else print(msg)
             return 1
     elif args.all:
-        targets = refresh.records()
+        targets = refresh.records(udid=args.udid)
     else:
-        targets = refresh.due(args.within)
+        targets = refresh.due(args.within, udid=args.udid)
 
     results: list[dict[str, Any]] = []
     for entry in targets:
+        entry_udid = entry.get("udid")
         try:
             res = sideload.refresh_record(
                 entry,
-                on_progress=_progress_to_stderr(entry["bundle_id"]),
+                on_progress=_progress_to_stderr(entry["bundle_id"], entry_udid),
                 keep_signed=args.keep_signed,
                 signed_dir=args.signed_dir,
             )
-            results.append({
+            item: dict[str, Any] = {
                 "bundle_id": entry["bundle_id"],
                 "status": "installed",
                 "expires_at": res.get("expires_at"),
-            })
+            }
+            if entry_udid:
+                item["udid"] = entry_udid
+            results.append(item)
         except Exception as exc:  # keep going; report per-app outcome
-            results.append({"bundle_id": entry["bundle_id"], "status": "error", "error": str(exc)})
+            item = {"bundle_id": entry["bundle_id"], "status": "error", "error": str(exc)}
+            if entry_udid:
+                item["udid"] = entry_udid
+            results.append(item)
 
     summary = {"status": "done", "count": len(results), "refreshed": results}
     if args.json:
@@ -758,7 +775,7 @@ def _cmd_signed(args: argparse.Namespace) -> int:
 
 
 def _cmd_forget(args: argparse.Namespace) -> int:
-    removed = refresh.forget(args.bundle_id)
+    removed = refresh.forget(args.bundle_id, udid=args.udid)
     if args.json:
         _emit(args, {"ok": removed, "bundle_id": args.bundle_id})
     else:
@@ -1673,6 +1690,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="re-sign + reinstall sideloaded apps before they expire",
     )
     refresh_parser.add_argument("--bundle-id", default=None, help="refresh a single recorded app")
+    refresh_parser.add_argument(
+        "--udid", default=None,
+        help="only refresh records for this device UDID",
+    )
     refresh_parser.add_argument("--all", action="store_true", help="refresh every recorded app")
     refresh_parser.add_argument(
         "--within", type=float, default=2.0,
@@ -1694,6 +1715,10 @@ def build_parser() -> argparse.ArgumentParser:
         "forget", parents=[common], help="remove an app from the sideload registry"
     )
     forget_parser.add_argument("bundle_id", help="installed bundle id to forget")
+    forget_parser.add_argument(
+        "--udid", default=None,
+        help="only forget the record for this device UDID",
+    )
 
     slots_parser = sub.add_parser(
         "slots", parents=[common],

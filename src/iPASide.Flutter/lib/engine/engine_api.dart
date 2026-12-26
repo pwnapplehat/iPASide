@@ -412,24 +412,20 @@ class EngineApi {
 
   /// Re-signs and reinstalls sideloaded apps to extend their signature.
   ///
-  /// With [bundleId] only that app is refreshed; otherwise [all] decides between
-  /// every recorded app and only those that are due. [keepSigned] and
-  /// [signedDirectory] mean what they do on a sideload: a refresh re-signs, so it
-  /// produces the same file.
+  /// With [bundleId] only that app is refreshed (scoped to [udid] when given);
+  /// otherwise [all] decides between every recorded app and only those that are
+  /// due. [keepSigned] and [signedDirectory] mean what they do on a sideload: a
+  /// refresh re-signs, so it produces the same file.
   ///
-  /// Deliberately takes NO udid: `refresh` does not accept `--udid`, because each
-  /// recorded sideload already remembers the device it went to and a refresh
-  /// reinstalls onto that same one. Retargeting an app at a different phone is a
-  /// fresh sideload, not a refresh.
-  ///
-  /// It does take [connection], because that is a preference about this PC rather
-  /// than about a record: without it the unattended daily run would go over the air
-  /// after the user asked for USB only.
+  /// [connection] is a preference about this PC rather than about a record:
+  /// without it the unattended daily run would go over the air after the user
+  /// asked for USB only.
   ///
   /// The engine reports `ok` even when individual apps fail, so callers MUST
   /// inspect [RefreshSummary.refreshed].
   Future<RefreshSummary> refresh({
     String? bundleId,
+    String? udid,
     bool all = false,
     bool keepSigned = false,
     String? signedDirectory,
@@ -443,7 +439,7 @@ class EngineApi {
     } else if (all) {
       args.add('--all');
     }
-    args.addAll(_targetArgs(null, connection));
+    args.addAll(_targetArgs(udid, connection));
     args.addAll(_signedOutputArgs(keepSigned, signedDirectory));
 
     return _runTyped<RefreshSummary>(
@@ -454,8 +450,15 @@ class EngineApi {
   }
 
   /// Drops an app from the sideload registry without touching the device.
-  Future<void> forget(String bundleId) =>
-      _runVoid(<String>['forget', bundleId]);
+  ///
+  /// When [udid] is given, only the record for that device is removed.
+  Future<void> forget(String bundleId, {String? udid}) => _runVoid(
+        <String>[
+          'forget',
+          bundleId,
+          if (udid != null && udid.isNotEmpty) ...<String>['--udid', udid],
+        ],
+      );
 
   // ---- Signed IPAs ------------------------------------------------------- //
 
@@ -834,6 +837,7 @@ class EngineApi {
       percent: jsonDouble(event, 'percent'),
       step: jsonString(event, 'step'),
       bundleId: jsonString(event, 'bundle_id'),
+      udid: jsonString(event, 'udid'),
     );
   }
 

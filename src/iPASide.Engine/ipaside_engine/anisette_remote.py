@@ -62,10 +62,11 @@ from wsproto.events import (
 from . import paths, tls
 from .anisette import AnisetteError
 
-#: Mac anisette servers, tried in this order. These are the Mac servers iloader lists and SideStore's
-#: official server list carries (the Windows ones are flaky and cannot do SMS two-factor).
+#: Mac anisette servers, tried in this order. Matches iloader 2.4.7 / SideStore's
+#: official server list (the Windows ones are flaky and cannot do SMS two-factor).
 SERVERS: tuple[str, ...] = (
     "https://mac-ani.jkcoxson.com",
+    "https://ani.iloader.app",
     "https://new.ani.sidestore.io",
     "https://ani3.stikstore.app",
 )
@@ -73,7 +74,15 @@ SERVERS: tuple[str, ...] = (
 #: Set to one server URL to use only that one (for a self-hosted server, or to test).
 SERVER_ENV = "IPASIDE_ANISETTE_SERVER"
 
-STATE_FILE = "remote-v3.json"
+#: Bumped from remote-v3.json to force a clean re-provision with the coherent
+#: Mac identity and real Mac serial number (fixes Apple -29004 / -20970,
+#: matching nab138/isideload 1.0.1 commit 629759e).
+STATE_FILE = "remote-v3-2.json"
+DEFAULT_CLIENT_INFO = (
+    "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
+)
+DEFAULT_USER_AGENT = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
+SERIAL_NUMBER = "C02000000000"
 _USER_AGENT = "iPASide"
 _HTTP_TIMEOUT = 20.0
 _WS_TIMEOUT = 30.0
@@ -331,15 +340,20 @@ def _loads_plist(raw: bytes) -> dict[str, Any]:
 # --------------------------------------------------------------------------- #
 # The provider
 # --------------------------------------------------------------------------- #
+_DEFAULT_IDENTITY = ClientIdentity(DEFAULT_CLIENT_INFO, DEFAULT_USER_AGENT)
+
+
 class RemoteAnisette:
     def __init__(
         self,
         servers: tuple[str, ...] | None = None,
         *,
         connect: Callable[[str, float], Any] = _connect_websocket,
+        client_info_override: ClientIdentity | None = _DEFAULT_IDENTITY,
     ) -> None:
         self._servers = servers
         self._connect = connect
+        self._client_info_override = client_info_override
         self._identity: dict[str, tuple[float, ClientIdentity]] = {}
 
     # -- servers ------------------------------------------------------------ #
@@ -389,6 +403,8 @@ class RemoteAnisette:
 
     # -- client identity -------------------------------------------------------- #
     def _client_identity(self, server: str) -> ClientIdentity:
+        if self._client_info_override is not None:
+            return self._client_info_override
         cached = self._identity.get(server)
         if cached and time.monotonic() - cached[0] < _CLIENT_INFO_TTL:
             return cached[1]
@@ -452,7 +468,7 @@ class RemoteAnisette:
             "X-Apple-I-MD-LU": state.md_lu,
             "X-Apple-I-MD-M": _clean_header_value("X-Apple-I-MD-M", data.get("X-Apple-I-MD-M")),
             "X-Apple-I-MD-RINFO": _clean_header_value("X-Apple-I-MD-RINFO", data.get("X-Apple-I-MD-RINFO")),
-            "X-Apple-I-SRL-NO": "0",
+            "X-Apple-I-SRL-NO": SERIAL_NUMBER,
             "X-Mme-Device-Id": state.device_id,
         }
         return Fetched(headers=headers, identity=identity, server=server)

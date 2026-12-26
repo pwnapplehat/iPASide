@@ -122,6 +122,7 @@ Map<String, dynamic> _record({
   bool expired = false,
   List<String>? dylibs,
   String? udid,
+  String? deviceName,
 }) =>
     <String, dynamic>{
       'bundle_id': bundleId,
@@ -130,6 +131,7 @@ Map<String, dynamic> _record({
       'days_left': ?daysLeft,
       'expired': expired,
       'udid': ?udid,
+      'device_name': ?deviceName,
       if (dylibs != null) 'options': <String, dynamic>{'dylibs': dylibs},
     };
 
@@ -711,6 +713,100 @@ void main() {
         runner.callsTo('uninstall').single,
         <String>['uninstall', 'com.a', '--udid', 'RECORDED0000'],
       );
+      expect(
+        runner.callsTo('forget').single,
+        <String>['forget', 'com.a', '--udid', 'RECORDED0000'],
+      );
+    });
+
+    test('same bundle on two phones stays distinct and targets the right phone', () async {
+      final _FakeRunner runner = _FakeRunner()
+        ..always(
+          'installs',
+          _ok(<dynamic>[
+            _record(
+              bundleId: 'com.x',
+              name: 'App X',
+              udid: 'UDID-AAAA-1111',
+              deviceName: 'Phone A',
+            ),
+            _record(
+              bundleId: 'com.x',
+              name: 'App X',
+              udid: 'UDID-BBBB-2222',
+              deviceName: 'Phone B',
+            ),
+          ]),
+        )
+        ..always(
+          'refresh',
+          _ok(
+            _summary(<Map<String, dynamic>>[
+              _entry('com.x', 'installed'),
+            ]),
+          ),
+        );
+      final LibraryViewModel vm = await _loaded(
+        runner,
+        _FakeDialogs(),
+        devices: await _device('UDID-BBBB-2222'),
+      );
+
+      expect(vm.rows, hasLength(2));
+      final LibraryRow rowA = vm.rows[0];
+      final LibraryRow rowB = vm.rows[1];
+      expect(rowA.key, isNot(equals(rowB.key)));
+      expect(rowA.deviceLabel, 'Phone A');
+      expect(rowB.deviceLabel, 'Phone B');
+
+      await vm.refreshRow(rowA);
+      expect(
+        runner.callsTo('refresh').single,
+        <String>['refresh', '--bundle-id', 'com.x', '--udid', 'UDID-AAAA-1111'],
+      );
+
+      await vm.removeRow(vm.rows.first);
+      expect(
+        runner.callsTo('uninstall').single,
+        <String>['uninstall', 'com.x', '--udid', 'UDID-AAAA-1111'],
+      );
+      expect(
+        runner.callsTo('forget').single,
+        <String>['forget', 'com.x', '--udid', 'UDID-AAAA-1111'],
+      );
+    });
+
+    test('refresh-all routes progress frames by bundle_id and udid', () async {
+      final _FakeRunner runner = _FakeRunner()
+        ..always(
+          'installs',
+          _ok(<dynamic>[
+            _record(bundleId: 'com.x', udid: 'UDID-A'),
+            _record(bundleId: 'com.x', udid: 'UDID-B'),
+          ]),
+        )
+        ..always(
+          'refresh',
+          _ok(_summary(<Map<String, dynamic>>[_entry('com.x', 'installed')])),
+        )
+        ..progressOn('refresh', <String>[
+          '{"event":"progress","phase":"install","percent":50,'
+              '"step":"Uploading to B","bundle_id":"com.x","udid":"UDID-B"}',
+        ]);
+      final LibraryViewModel vm = await _loaded(runner, _FakeDialogs());
+      final LibraryRow rowA = vm.rows[0];
+      final LibraryRow rowB = vm.rows[1];
+
+      runner.hold = Completer<void>();
+      final Future<void> running = vm.refreshAll();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(rowB.isRefreshing, isTrue);
+      expect(rowB.refreshStepText, 'Uploading to B');
+      expect(rowA.isRefreshing, isFalse);
+
+      runner.hold!.complete();
+      await running;
     });
 
     test('a refresh-all drives the row it names, not the whole list', () async {
