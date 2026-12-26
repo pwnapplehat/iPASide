@@ -27,11 +27,19 @@ Future<bool> _defaultLaunchUrl(String url) async {
     return false;
   }
   try {
-    await Process.start(
-      'cmd',
-      <String>['/c', 'start', '', parsed.toString()],
-      mode: ProcessStartMode.detached,
-    );
+    if (Platform.isMacOS) {
+      await Process.start(
+        'open',
+        <String>[parsed.toString()],
+        mode: ProcessStartMode.detached,
+      );
+    } else {
+      await Process.start(
+        'cmd',
+        <String>['/c', 'start', '', parsed.toString()],
+        mode: ProcessStartMode.detached,
+      );
+    }
     return true;
   } on Object {
     return false;

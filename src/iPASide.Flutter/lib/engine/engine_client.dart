@@ -416,21 +416,11 @@ class EngineClient with EngineCommandRunner {
 
   void _writeFaultFile(String text) {
     try {
-      final String? localAppData = Platform.environment['LOCALAPPDATA'];
-      final String? home = Platform.environment['HOME'];
-      final Directory dir;
-      if (localAppData != null && localAppData.isNotEmpty) {
-        dir = Directory('$localAppData${Platform.pathSeparator}iPASide');
-      } else if (home != null && home.isNotEmpty) {
-        dir = Directory(
-          '$home${Platform.pathSeparator}.local${Platform.pathSeparator}share${Platform.pathSeparator}iPASide',
-        );
-      } else {
-        return;
-      }
-      dir.createSync(recursive: true);
-      File('${dir.path}${Platform.pathSeparator}engine-fault.log')
-          .writeAsStringSync('$text\n');
+      final String path = _faultLogPath();
+      if (path.isEmpty) return;
+      final File file = File(path);
+      file.parent.createSync(recursive: true);
+      file.writeAsStringSync('$text\n');
     } catch (error) {
       _log('could not write engine-fault.log: $error');
     }
@@ -471,6 +461,9 @@ class EngineClient with EngineCommandRunner {
     }
     final String? home = Platform.environment['HOME'];
     if (home != null && home.isNotEmpty) {
+      if (Platform.isMacOS) {
+        return '$home/Library/Application Support/iPASide/engine-fault.log';
+      }
       return '$home${Platform.pathSeparator}.local${Platform.pathSeparator}share${Platform.pathSeparator}iPASide${Platform.pathSeparator}engine-fault.log';
     }
     return '';

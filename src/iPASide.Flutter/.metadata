@@ -5,7 +5,7 @@
 
 version:
   revision: "058e0af2c2b57e369d905a03ac9748b0ebf543c6"
-  channel: "stable"
+  channel: "[user-branch]"
 
 project_type: app
 
@@ -15,7 +15,7 @@ migration:
     - platform: root
       create_revision: 058e0af2c2b57e369d905a03ac9748b0ebf543c6
       base_revision: 058e0af2c2b57e369d905a03ac9748b0ebf543c6
-    - platform: windows
+    - platform: macos
       create_revision: 058e0af2c2b57e369d905a03ac9748b0ebf543c6
       base_revision: 058e0af2c2b57e369d905a03ac9748b0ebf543c6
 

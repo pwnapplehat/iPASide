@@ -30,10 +30,14 @@ def resource_dir() -> Path:
 
 def data_dir() -> Path:
     """Per-user application data directory (created if missing)."""
-    base = os.environ.get("LOCALAPPDATA") or os.path.join(
-        os.path.expanduser("~"), ".local", "share"
-    )
-    path = Path(base) / APP_NAME
+    local_appdata = os.environ.get("LOCALAPPDATA")
+    if local_appdata:
+        base = Path(local_appdata)
+    elif sys.platform == "darwin":
+        base = Path.home() / "Library" / "Application Support"
+    else:
+        base = Path.home() / ".local" / "share"
+    path = base / APP_NAME
     path.mkdir(parents=True, exist_ok=True)
     return path
 

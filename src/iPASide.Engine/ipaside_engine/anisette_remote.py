@@ -398,7 +398,8 @@ class RemoteAnisette:
             except _NeedsProvisioning:
                 raise AnisetteError(
                     "The anisette service rejected a freshly provisioned identity. Try again "
-                    "later; if it keeps happening, report it with %LOCALAPPDATA%\\iPASide\\gsa-trace.log."
+                    "later; if it keeps happening, report it with "
+        f"{paths.data_dir() / 'gsa-trace.log'}."
                 ) from None
 
     # -- client identity -------------------------------------------------------- #

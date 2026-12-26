@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
 import '../theme/app_theme.dart';
@@ -71,6 +73,10 @@ class _TitleBarState extends State<TitleBar> with WindowListener {
                 padding: Pad.titleBarBrand,
                 child: Row(
                   children: [
+                    // macOS draws its native traffic-light window controls at the
+                    // top-left of a hidden-title-bar window; leave clearance so
+                    // they never overlap the brand mark.
+                    if (Platform.isMacOS) const SizedBox(width: 72),
                     const LogoMark(size: Sizes.logoMark),
                     const SizedBox(width: Space.s3 - 2),
                     Text('iPASide', style: context.t.wordmark),
@@ -100,31 +106,33 @@ class _TitleBarState extends State<TitleBar> with WindowListener {
                   tooltip: 'Toggle theme',
                   onPressed: widget.onToggleTheme,
                 ),
-                const SizedBox(width: Space.s2),
-                GhostIconButton(
-                  icon: Icons.remove,
-                  tooltip: 'Minimize',
-                  width: Sizes.captionButtonWidth,
-                  height: Sizes.captionButtonHeight,
-                  onPressed: windowManager.minimize,
-                ),
-                GhostIconButton(
-                  icon: _maximized
-                      ? Icons.filter_none_rounded
-                      : Icons.crop_square_rounded,
-                  tooltip: _maximized ? 'Restore' : 'Maximize',
-                  width: Sizes.captionButtonWidth,
-                  height: Sizes.captionButtonHeight,
-                  onPressed: _toggleMaximize,
-                ),
-                GhostIconButton(
-                  icon: Icons.close_rounded,
-                  tooltip: 'Close',
-                  danger: true,
-                  width: Sizes.captionButtonWidth,
-                  height: Sizes.captionButtonHeight,
-                  onPressed: windowManager.close,
-                ),
+                if (!Platform.isMacOS) ...[
+                  const SizedBox(width: Space.s2),
+                  GhostIconButton(
+                    icon: Icons.remove,
+                    tooltip: 'Minimize',
+                    width: Sizes.captionButtonWidth,
+                    height: Sizes.captionButtonHeight,
+                    onPressed: windowManager.minimize,
+                  ),
+                  GhostIconButton(
+                    icon: _maximized
+                        ? Icons.filter_none_rounded
+                        : Icons.crop_square_rounded,
+                    tooltip: _maximized ? 'Restore' : 'Maximize',
+                    width: Sizes.captionButtonWidth,
+                    height: Sizes.captionButtonHeight,
+                    onPressed: _toggleMaximize,
+                  ),
+                  GhostIconButton(
+                    icon: Icons.close_rounded,
+                    tooltip: 'Close',
+                    danger: true,
+                    width: Sizes.captionButtonWidth,
+                    height: Sizes.captionButtonHeight,
+                    onPressed: windowManager.close,
+                  ),
+                ],
               ],
             ),
           ),

@@ -41,12 +41,13 @@ abstract class BackgroundRefreshScheduler {
   Future<void> setEnabled(bool enabled);
 }
 
-/// The scheduler for this OS: `schtasks` on Windows, the unsupported fallback
-/// elsewhere.
-BackgroundRefreshScheduler createBackgroundRefreshScheduler() =>
-    Platform.isWindows
-    ? const WindowsBackgroundRefreshScheduler()
-    : const UnsupportedBackgroundRefreshScheduler();
+/// The scheduler for this OS: `schtasks` on Windows, `launchd` LaunchAgent on
+/// macOS, and the unsupported fallback elsewhere.
+BackgroundRefreshScheduler createBackgroundRefreshScheduler() {
+  if (Platform.isWindows) return const WindowsBackgroundRefreshScheduler();
+  if (Platform.isMacOS) return const MacOsBackgroundRefreshScheduler();
+  return const UnsupportedBackgroundRefreshScheduler();
+}
 
 /// Manages the "iPASide Auto-Refresh" Windows Scheduled Task - daily at noon,
 /// running `"{exe}" --auto-refresh` - through `schtasks.exe`.
@@ -205,6 +206,92 @@ class WindowsBackgroundRefreshScheduler implements BackgroundRefreshScheduler {
   static String _trimmedStderr(ProcessResult result) {
     final Object? error = result.stderr;
     return error is String ? error.trim() : '';
+  }
+}
+
+/// Manages a per-user macOS LaunchAgent (`~/Library/LaunchAgents/com.ipaside.autorefresh.plist`)
+/// that runs `"{exe}" --auto-refresh` daily at noon.
+class MacOsBackgroundRefreshScheduler implements BackgroundRefreshScheduler {
+  /// Creates the scheduler.
+  const MacOsBackgroundRefreshScheduler();
+
+  /// LaunchAgent label and plist basename.
+  static const String launchAgentLabel = 'com.ipaside.autorefresh';
+
+  @override
+  bool get isSupported => true;
+
+  static File _plistFile() {
+    final String home = Platform.environment['HOME'] ?? '';
+    return File('$home/Library/LaunchAgents/$launchAgentLabel.plist');
+  }
+
+  @override
+  Future<bool> isEnabled() async => _plistFile().existsSync();
+
+  @override
+  Future<void> setEnabled(bool enabled) async {
+    final File plist = _plistFile();
+    if (!enabled) {
+      if (plist.existsSync()) {
+        await Process.run('launchctl', <String>['unload', '-w', plist.path]);
+        try {
+          plist.deleteSync();
+        } on FileSystemException catch (error) {
+          throw BackgroundRefreshException(
+            'Could not remove LaunchAgent plist: ${error.message}',
+          );
+        }
+      }
+      return;
+    }
+
+    await plist.parent.create(recursive: true);
+    await plist.writeAsString(launchAgentPlistXml(Platform.resolvedExecutable));
+    // Unload first if an older definition was loaded, ignoring non-zero exit.
+    await Process.run('launchctl', <String>['unload', plist.path]);
+    final ProcessResult result = await Process.run(
+      'launchctl',
+      <String>['load', '-w', plist.path],
+    );
+    if (result.exitCode != 0) {
+      final Object? err = result.stderr;
+      final String msg = err is String ? err.trim() : '';
+      throw BackgroundRefreshException('launchctl failed: $msg');
+    }
+  }
+
+  /// Renders the LaunchAgent property list XML for [executablePath].
+  @visibleForTesting
+  static String launchAgentPlistXml(String executablePath) {
+    final String exe = executablePath
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;');
+    return '''
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>$launchAgentLabel</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>$exe</string>
+    <string>--auto-refresh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>12</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>
+''';
   }
 }
 

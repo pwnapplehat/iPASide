@@ -95,16 +95,32 @@ class EngineLocator {
       );
     }
 
-    final String bundledPython = _isWindows
-        ? _join(<String>[_baseDirectory, 'engine', 'python', 'python.exe'])
-        : _join(<String>[_baseDirectory, 'engine', 'python', 'bin', 'python3']);
-    if (File(bundledPython).existsSync()) {
-      // Portable interpreter shipped by the installer: ipaside_engine and its
-      // dependencies live in that interpreter's site-packages.
-      return EngineLaunchSpec(
-        fileName: bundledPython,
-        prefixArgs: _moduleArgs,
-      );
+    final List<String> bundledCandidates = _isWindows
+        ? <String>[
+            _join(<String>[_baseDirectory, 'engine', 'python', 'python.exe']),
+          ]
+        : <String>[
+            // Standard macOS .app bundle: Contents/MacOS/<exe> -> Contents/Resources/engine/...
+            _join(<String>[
+              Directory(_baseDirectory).parent.path,
+              'Resources',
+              'engine',
+              'python',
+              'bin',
+              'python3',
+            ]),
+            // Flat layout next to the executable.
+            _join(<String>[_baseDirectory, 'engine', 'python', 'bin', 'python3']),
+          ];
+    for (final String bundledPython in bundledCandidates) {
+      if (File(bundledPython).existsSync()) {
+        // Portable interpreter shipped by the installer: ipaside_engine and its
+        // dependencies live in that interpreter's site-packages.
+        return EngineLaunchSpec(
+          fileName: bundledPython,
+          prefixArgs: _moduleArgs,
+        );
+      }
     }
 
     final String? repo = findRepoRoot(_baseDirectory);
@@ -112,8 +128,9 @@ class EngineLocator {
       final String venvPython = _isWindows
           ? _join(<String>[repo, '.venv', 'Scripts', 'python.exe'])
           : _join(<String>[repo, '.venv', 'bin', 'python3']);
+      final String fallbackPython = _isWindows ? 'python' : 'python3';
       final String fileName =
-          File(venvPython).existsSync() ? venvPython : 'python';
+          File(venvPython).existsSync() ? venvPython : fallbackPython;
       // -m puts the working directory on sys.path, which is how the package is
       // found -- PYTHONPATH is deliberately not used, since -E ignores it.
       final String engineDir = _join(<String>[repo, 'src', 'iPASide.Engine']);
@@ -124,8 +141,8 @@ class EngineLocator {
       );
     }
 
-    return const EngineLaunchSpec(
-      fileName: 'python',
+    return EngineLaunchSpec(
+      fileName: _isWindows ? 'python' : 'python3',
       prefixArgs: _moduleArgs,
     );
   }

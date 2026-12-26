@@ -222,6 +222,12 @@ def _check_anisette() -> Check:
 
 def _check_bonjour() -> Check:
     """Optional: Bonjour enables Wi-Fi device discovery (USB works without it)."""
+    if sys.platform == "darwin":
+        return {
+            "name": "Bonjour (Wi-Fi discovery)",
+            "status": OK,
+            "detail": "built into macOS (mDNSResponder)",
+        }
     if os.name != "nt":
         return {"name": "Bonjour (Wi-Fi discovery)", "status": WARN, "detail": "optional"}
     state = _windows_service_state("Bonjour Service")

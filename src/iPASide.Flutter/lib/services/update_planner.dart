@@ -136,7 +136,11 @@ abstract final class UpdatePlanner {
   ///
   /// A release may eventually carry both an x64 and an arm64 installer; an ARM
   /// machine prefers the arm64 asset, everything else the plain one.
-  static ReleaseInfo parseRelease(String json, {String arch = 'x64'}) {
+  static ReleaseInfo parseRelease(
+    String json, {
+    String arch = 'x64',
+    bool isMacOS = false,
+  }) {
     final Object? decoded = jsonDecode(json);
     if (decoded is! Map<String, dynamic>) return const ReleaseInfo();
 
@@ -155,10 +159,18 @@ abstract final class UpdatePlanner {
         if (name is! String || url is! String) continue;
 
         final lower = name.toLowerCase();
-        if (lower.endsWith('.exe') && lower.contains('setup')) {
-          setups.add((name: name, url: url));
-        } else if (lower == 'sha256sums.txt') {
-          sumsUrl = url;
+        if (isMacOS) {
+          if (lower.endsWith('.dmg')) {
+            setups.add((name: name, url: url));
+          } else if (lower == 'sha256sums.txt') {
+            sumsUrl = url;
+          }
+        } else {
+          if (lower.endsWith('.exe') && lower.contains('setup')) {
+            setups.add((name: name, url: url));
+          } else if (lower == 'sha256sums.txt') {
+            sumsUrl = url;
+          }
         }
       }
     }

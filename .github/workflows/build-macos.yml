@@ -1,0 +1,81 @@
+name: macOS CI & Build
+
+on:
+  push:
+    branches: [main, macos-support]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string for the DMG (defaults to tag or 1.0.0-ci)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read   # CI never publishes releases automatically
+
+env:
+  FLUTTER_VERSION: '3.44.8'
+
+jobs:
+  macos:
+    name: macOS (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Install engine + test deps
+        run: python3 -m pip install -r requirements-dev.txt
+
+      - name: Run Python engine tests
+        run: python3 -m pytest
+
+      - name: Analyze Flutter app (lints are errors)
+        working-directory: src/iPASide.Flutter
+        run: flutter analyze --fatal-infos
+
+      - name: Run Flutter tests
+        working-directory: src/iPASide.Flutter
+        run: flutter test
+
+      - name: Build macOS DMG (${{ matrix.arch }})
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          if [[ -n "${{ github.event.inputs.version }}" ]]; then
+            V="${{ github.event.inputs.version }}"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          else
+            V="1.0.0-ci"
+          fi
+          bash packaging/build-macos-dmg.sh --version "$V" --arch "${{ matrix.arch }}"
+
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        with:
+          name: iPASide-macos-${{ matrix.arch }}
+          path: |
+            dist/installer/*.dmg
+            dist/installer/SHA256SUMS-macos-*.txt
+          if-no-files-found: error

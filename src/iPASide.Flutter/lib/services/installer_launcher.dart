@@ -27,12 +27,20 @@ class ProcessInstallerLauncher implements InstallerLauncher {
   Future<bool> launch(String path) async {
     if (path.isEmpty || !File(path).existsSync()) return false;
     try {
-      await Process.start(
-        path,
-        const <String>[],
-        mode: ProcessStartMode.detached,
-        runInShell: true,
-      );
+      if (Platform.isMacOS) {
+        await Process.start(
+          'open',
+          <String>[path],
+          mode: ProcessStartMode.detached,
+        );
+      } else {
+        await Process.start(
+          path,
+          const <String>[],
+          mode: ProcessStartMode.detached,
+          runInShell: true,
+        );
+      }
       return true;
     } on Object {
       // A refused elevation or a blocked executable; the caller reports it.

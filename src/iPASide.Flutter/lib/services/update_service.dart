@@ -107,10 +107,14 @@ class UpdateService {
   Future<bool> openReleaseNotes([String? url]) async {
     final Uri target = resolveReleaseNotesUri(url);
     try {
-      await _launchDetached(
-        'cmd',
-        <String>['/c', 'start', '', target.toString()],
-      );
+      if (Platform.isMacOS) {
+        await _launchDetached('open', <String>[target.toString()]);
+      } else {
+        await _launchDetached(
+          'cmd',
+          <String>['/c', 'start', '', target.toString()],
+        );
+      }
       return true;
     } on Object catch (error) {
       _log('failed to open release notes: $error');
@@ -155,7 +159,11 @@ class UpdateService {
         );
       }
 
-      final release = UpdatePlanner.parseRelease(json, arch: _architecture);
+      final release = UpdatePlanner.parseRelease(
+        json,
+        arch: _architecture,
+        isMacOS: Platform.isMacOS,
+      );
       final latest = AppVersion.tryParse(release.tag);
       final releasePage = release.htmlUrl ?? releasesPage.toString();
       if (latest == null || latest <= running) {
@@ -199,7 +207,11 @@ class UpdateService {
         );
       }
 
-      final release = UpdatePlanner.parseRelease(json, arch: _architecture);
+      final release = UpdatePlanner.parseRelease(
+        json,
+        arch: _architecture,
+        isMacOS: Platform.isMacOS,
+      );
       final latest = AppVersion.tryParse(release.tag);
       final releasePage = release.htmlUrl ?? releasesPage.toString();
 
@@ -302,7 +314,11 @@ class UpdateService {
   Future<bool> installStaged(PendingUpdate update) async {
     if (!File(update.setupPath).existsSync()) return false;
     try {
-      await _launchDetached(update.setupPath, silentInstallArgs);
+      if (Platform.isMacOS) {
+        await _launchDetached('open', <String>[update.setupPath]);
+      } else {
+        await _launchDetached(update.setupPath, silentInstallArgs);
+      }
       return true;
     } on Object catch (error) {
       _log('failed to launch the installer: $error');
@@ -311,6 +327,9 @@ class UpdateService {
   }
 
   String get _architecture {
+    if (Platform.isMacOS) {
+      return Platform.version.toLowerCase().contains('arm64') ? 'arm64' : 'x64';
+    }
     final arch = Platform.environment['PROCESSOR_ARCHITECTURE']?.toLowerCase();
     return arch != null && arch.contains('arm') ? 'arm64' : 'x64';
   }

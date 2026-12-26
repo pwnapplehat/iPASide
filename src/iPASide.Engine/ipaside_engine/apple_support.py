@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -112,6 +113,11 @@ class AppleSupportError(EngineError):
 # --------------------------------------------------------------------------- #
 # Status
 # --------------------------------------------------------------------------- #
+def _macos_usbmuxd_running() -> bool:
+    """Return True when macOS's built-in usbmuxd UNIX socket is present."""
+    return Path("/var/run/usbmuxd").exists()
+
+
 def status() -> dict[str, Any]:
     """Report the state of Apple's device stack on this machine.
 
@@ -120,6 +126,21 @@ def status() -> dict[str, Any]:
     The remaining fields are the evidence behind them, so a support conversation
     does not have to guess what was actually looked at.
     """
+    if sys.platform == "darwin":
+        running = _macos_usbmuxd_running()
+        return {
+            "state": RUNNING if running else STOPPED,
+            "service_name": "usbmuxd",
+            "service_state": "RUNNING" if running else "STOPPED",
+            "itunes_installed": True,
+            "itunes_version": None,
+            "detail": (
+                "Built into macOS (usbmuxd is running; USB device I/O is available)."
+                if running
+                else "macOS usbmuxd socket (/var/run/usbmuxd) was not found."
+            ),
+        }
+
     if os.name != "nt":
         return {
             "state": UNSUPPORTED,
