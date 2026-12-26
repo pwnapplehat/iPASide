@@ -102,8 +102,13 @@ void main() {
 
       expect(started, isTrue);
       expect(launches, hasLength(1));
-      expect(launches.single.$1, setup.path);
-      expect(launches.single.$2, UpdateService.silentInstallArgs);
+      if (Platform.isMacOS) {
+        expect(launches.single.$1, 'open');
+        expect(launches.single.$2, <String>[setup.path]);
+      } else {
+        expect(launches.single.$1, setup.path);
+        expect(launches.single.$2, UpdateService.silentInstallArgs);
+      }
     });
 
     test('a refused launch returns false without claiming success', () async {
@@ -148,8 +153,13 @@ void main() {
       const String page =
           'https://github.com/pwnapplehat/iPASide/releases/tag/v1.2.0';
       expect(await service.openReleaseNotes(page), isTrue);
-      expect(launches.single.$1, 'cmd');
-      expect(launches.single.$2, <String>['/c', 'start', '', page]);
+      if (Platform.isMacOS) {
+        expect(launches.single.$1, 'open');
+        expect(launches.single.$2, <String>[page]);
+      } else {
+        expect(launches.single.$1, 'cmd');
+        expect(launches.single.$2, <String>['/c', 'start', '', page]);
+      }
     });
 
     test('falls back to the releases index for an unsafe URL', () async {

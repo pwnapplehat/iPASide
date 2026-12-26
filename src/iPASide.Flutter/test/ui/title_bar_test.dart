@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +41,12 @@ Finder _captionButton(String tooltip) => find.ancestor(
     );
 
 void main() {
-  group('TitleBar caption buttons', () {
+  group(
+    'TitleBar caption buttons',
+    skip: Platform.isMacOS
+        ? 'macOS uses native traffic-light window controls'
+        : null,
+    () {
     // A double-tap recogniser holds the gesture arena open for
     // kDoubleTapTimeout, so a button underneath DragToMoveArea does not fire
     // until 300ms after the click. That was the whole of the minimise delay.

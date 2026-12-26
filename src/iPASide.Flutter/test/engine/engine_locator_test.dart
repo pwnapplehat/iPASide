@@ -12,6 +12,9 @@ List<String> get bundledPythonParts => Platform.isWindows
     ? const <String>['engine', 'python', 'python.exe']
     : const <String>['engine', 'python', 'bin', 'python3'];
 
+/// Bare interpreter name on PATH, per OS.
+String get barePython => Platform.isWindows ? 'python' : 'python3';
+
 /// Where a checkout's virtualenv interpreter lives, per OS.
 List<String> get venvPythonParts => Platform.isWindows
     ? const <String>['.venv', 'Scripts', 'python.exe']
@@ -72,7 +75,7 @@ void main() {
         baseDirectory: root.path,
       ).resolve();
 
-      expect(spec.fileName, 'python');
+      expect(spec.fileName, barePython);
       expect(spec.prefixArgs, <String>['-E', '-u', '-X', 'utf8', '-m', 'ipaside_engine']);
     });
 
@@ -82,7 +85,7 @@ void main() {
         baseDirectory: root.path,
       ).resolve();
 
-      expect(spec.fileName, 'python');
+      expect(spec.fileName, barePython);
     });
 
     test('prefers the bundled interpreter beside the app', () {
@@ -117,7 +120,7 @@ void main() {
 
       final EngineLaunchSpec spec = locatorAt(root.path).resolve();
 
-      expect(spec.fileName, 'python');
+      expect(spec.fileName, barePython);
       // The working directory is how `-m` finds the package here.
       expect(spec.workingDirectory, path(<String>['src', 'iPASide.Engine']));
     });
@@ -150,7 +153,7 @@ void main() {
     test('falls back to bare python with no working directory', () {
       final EngineLaunchSpec spec = locatorAt(root.path).resolve();
 
-      expect(spec.fileName, 'python');
+      expect(spec.fileName, barePython);
       expect(spec.prefixArgs, <String>['-E', '-u', '-X', 'utf8', '-m', 'ipaside_engine']);
       expect(spec.workingDirectory, isNull);
     });

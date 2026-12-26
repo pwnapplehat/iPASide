@@ -113,7 +113,9 @@ class AppPaths {
 
   static String _join(String parent, String child) {
     final String separator = Platform.pathSeparator;
-    return parent.endsWith(separator) || parent.endsWith('/')
+    return parent.endsWith(separator) ||
+            parent.endsWith('/') ||
+            parent.endsWith(r'\')
         ? '$parent$child'
         : '$parent$separator$child';
   }
