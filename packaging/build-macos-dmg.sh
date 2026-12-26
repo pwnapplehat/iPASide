@@ -181,10 +181,15 @@ for root, _, files in os.walk(bundle):
             path = os.path.join(root, fn)
             if os.path.islink(path):
                 continue
+            # Exclude the binary's own LC_ID_DYLIB (reported by `otool -D`).
+            id_lines = subprocess.run(["otool", "-D", path], capture_output=True, text=True).stdout.splitlines()
+            own_id = id_lines[1].strip() if len(id_lines) > 1 else ""
             out = subprocess.run(["otool", "-L", path], capture_output=True, text=True)
             for line in out.stdout.splitlines()[1:]:
                 dep = line.strip().split(" ", 1)[0]
-                if dep and not dep.startswith(allowed):
+                if not dep or dep == own_id or dep == path:
+                    continue
+                if not dep.startswith(allowed):
                     bad_refs.append((path, dep))
 
 if bad_refs:
