@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../engine/engine.dart';
 import '../platform/background_refresh_scheduler.dart';
 import '../services/file_picker.dart';
@@ -395,7 +397,9 @@ class SettingsViewModel extends BaseViewModel {
         _setPairingMessage(
           result.error ??
               result.note ??
-              'Unlock the iPhone, keep it plugged in over USB, and trust this PC.',
+              (Platform.isMacOS
+                  ? 'Unlock the iPhone, keep it plugged in over USB, and trust this Mac.'
+                  : 'Unlock the iPhone, keep it plugged in over USB, and trust this PC.'),
           isError: true,
         );
         return;
@@ -448,7 +452,9 @@ class SettingsViewModel extends BaseViewModel {
           _setPairingMessage(
             created.error ??
                 created.note ??
-                'Unlock the iPhone, keep it plugged in over USB, and trust this PC.',
+                (Platform.isMacOS
+                  ? 'Unlock the iPhone, keep it plugged in over USB, and trust this Mac.'
+                  : 'Unlock the iPhone, keep it plugged in over USB, and trust this PC.'),
             isError: true,
           );
           return;
@@ -497,7 +503,9 @@ class SettingsViewModel extends BaseViewModel {
           _setPairingMessage(
             created.error ??
                 created.note ??
-                'Unlock the iPhone, keep it plugged in over USB, and trust this PC.',
+                (Platform.isMacOS
+                  ? 'Unlock the iPhone, keep it plugged in over USB, and trust this Mac.'
+                  : 'Unlock the iPhone, keep it plugged in over USB, and trust this PC.'),
             isError: true,
           );
           return;
