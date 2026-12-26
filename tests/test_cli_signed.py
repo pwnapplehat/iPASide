@@ -61,7 +61,7 @@ def test_refresh_command_forwards_both_options(monkeypatch, capsys):
         seen.update(kwargs)
         return {"expires_at": "2030-01-01T00:00:00+00:00"}
 
-    monkeypatch.setattr(cli.refresh, "records", lambda: [{"bundle_id": "com.example.app"}])
+    monkeypatch.setattr(cli.refresh, "records", lambda udid=None: [{"bundle_id": "com.example.app"}])
     monkeypatch.setattr(cli.sideload, "refresh_record", fake_refresh_record)
 
     assert cli.dispatch(_parse([

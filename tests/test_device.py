@@ -164,14 +164,11 @@ def test_every_device_command_takes_a_udid(parser, command, tmp_path):
 
 
 @pytest.mark.parametrize("transport", ["usb", "wifi", "auto"])
-def test_refresh_takes_a_transport_without_taking_a_device(parser, transport):
-    # A refresh reinstalls onto the device each record names, so --udid would mean
-    # nothing - but the transport is a preference about this PC, and the unattended
-    # daily run has to honour it rather than quietly going over the air.
+def test_refresh_takes_a_transport_and_optional_udid(parser, transport):
+    # A refresh accepts both a transport preference and an optional --udid
+    # filter (introduced in 1.2.21 for per-device Library tracking).
     assert parser.parse_args(["refresh", "--connection", transport]).connection == transport
-
-    with pytest.raises(SystemExit):
-        parser.parse_args(["refresh", "--udid", UDID])
+    assert parser.parse_args(["refresh", "--udid", UDID]).udid == UDID
 
 
 def test_an_unknown_transport_is_refused(parser):

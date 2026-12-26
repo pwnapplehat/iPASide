@@ -28,6 +28,7 @@ def test_data_dir_honours_localappdata_override_even_on_macos(monkeypatch, tmp_p
 
 
 def test_apple_support_status_running_on_macos(monkeypatch):
+    monkeypatch.setattr(apple_support, "_is_windows", lambda: False)
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(apple_support, "_macos_usbmuxd_running", lambda: True)
 
@@ -39,6 +40,7 @@ def test_apple_support_status_running_on_macos(monkeypatch):
 
 
 def test_apple_support_status_stopped_on_macos_when_socket_missing(monkeypatch):
+    monkeypatch.setattr(apple_support, "_is_windows", lambda: False)
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(apple_support, "_macos_usbmuxd_running", lambda: False)
 
@@ -48,6 +50,7 @@ def test_apple_support_status_stopped_on_macos_when_socket_missing(monkeypatch):
 
 
 def test_doctor_checks_pass_on_macos(monkeypatch):
+    monkeypatch.setattr(apple_support, "_is_windows", lambda: False)
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(apple_support, "_macos_usbmuxd_running", lambda: True)
 

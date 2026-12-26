@@ -113,6 +113,11 @@ class AppleSupportError(EngineError):
 # --------------------------------------------------------------------------- #
 # Status
 # --------------------------------------------------------------------------- #
+def _is_windows() -> bool:
+    """True on Windows hosts; isolated so tests never mutate global ``os.name``."""
+    return os.name == "nt"
+
+
 def _macos_usbmuxd_running() -> bool:
     """Return True when macOS's built-in usbmuxd UNIX socket is present."""
     return Path("/var/run/usbmuxd").exists()
@@ -126,22 +131,21 @@ def status() -> dict[str, Any]:
     The remaining fields are the evidence behind them, so a support conversation
     does not have to guess what was actually looked at.
     """
-    if sys.platform == "darwin":
-        running = _macos_usbmuxd_running()
-        return {
-            "state": RUNNING if running else STOPPED,
-            "service_name": "usbmuxd",
-            "service_state": "RUNNING" if running else "STOPPED",
-            "itunes_installed": True,
-            "itunes_version": None,
-            "detail": (
-                "Built into macOS (usbmuxd is running; USB device I/O is available)."
-                if running
-                else "macOS usbmuxd socket (/var/run/usbmuxd) was not found."
-            ),
-        }
-
-    if os.name != "nt":
+    if not _is_windows():
+        if sys.platform == "darwin":
+            running = _macos_usbmuxd_running()
+            return {
+                "state": RUNNING if running else STOPPED,
+                "service_name": "usbmuxd",
+                "service_state": "RUNNING" if running else "STOPPED",
+                "itunes_installed": True,
+                "itunes_version": None,
+                "detail": (
+                    "Built into macOS (usbmuxd is running; USB device I/O is available)."
+                    if running
+                    else "macOS usbmuxd socket (/var/run/usbmuxd) was not found."
+                ),
+            }
         return {
             "state": UNSUPPORTED,
             "service_name": SERVICE_NAME,
@@ -201,7 +205,7 @@ def _itunes_version() -> str | None:
     a 32-bit iTunes still gets its *service* state read correctly above, which is
     what every decision here actually turns on.
     """
-    if os.name != "nt":
+    if not _is_windows():
         return None
     try:
         import winreg
@@ -245,7 +249,7 @@ def download_itunes(
 
     Running the installer is not this function's job; see the module docstring.
     """
-    if os.name != "nt":
+    if not _is_windows():
         raise AppleSupportError("The iTunes installer is a Windows executable.")
 
     progress: ProgressFn = on_progress or (lambda *_args: None)
@@ -377,7 +381,7 @@ def verify_apple_signature(path: str | Path) -> dict[str, str]:
 
 def _authenticode(path: Path) -> tuple[str, str]:
     """Ask Windows for ``path``'s signature status and signer subject."""
-    if os.name != "nt":
+    if not _is_windows():
         raise AppleSupportError(
             "Authenticode signatures can only be verified on Windows."
         )
@@ -537,7 +541,7 @@ def start_service() -> dict[str, Any]:
     Always reports the freshly re-read :func:`status` alongside, so a caller never
     has to guess whether the state it is showing survived the attempt.
     """
-    if os.name != "nt":
+    if not _is_windows():
         raise AppleSupportError(
             "Apple Mobile Device Service is a Windows service; there is nothing "
             "to start on this host."
