@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../engine/engine.dart';
@@ -100,7 +102,12 @@ class _PageHeading extends StatelessWidget {
           // Deliberately not a list of the sections: there are seven of them, and
           // a subtitle enumerating them is a table of contents for something
           // already visible — and one more thing to forget to update.
-          Text('How iPASide behaves on this PC.', style: context.t.bodyMuted),
+          Text(
+            Platform.isMacOS
+                ? 'How iPASide behaves on this Mac.'
+                : 'How iPASide behaves on this PC.',
+            style: context.t.bodyMuted,
+          ),
         ],
       );
 }
@@ -207,9 +214,11 @@ class _PairingSection extends StatelessWidget {
             control: SettingsValue(vm.pairingRemoteText),
           ),
           SettingsRow(
-            title: 'This PC\u2019s file',
+            title: Platform.isMacOS ? 'This Mac\u2019s file' : 'This PC\u2019s file',
             description: vm.pairing?.note ??
-                'Connect an iPhone over USB and trust this PC, then create keys.',
+                (Platform.isMacOS
+                    ? 'Connect an iPhone over USB and trust this Mac, then create keys.'
+                    : 'Connect an iPhone over USB and trust this PC, then create keys.'),
             control: Wrap(
               spacing: Space.s2,
               runSpacing: Space.s2,
@@ -317,12 +326,16 @@ class _AutoRefreshSection extends StatelessWidget {
         children: [
           SettingsRow(
             title: 'Enable daily background auto-refresh',
-            description:
-                'Re-sign your sideloaded apps before their 7-day free signature '
-                'expires. Windows runs this daily around midday, and iPASide does '
-                'not need to be open \u2014 but your iPhone must be plugged in and '
-                'you must still be signed in to your Apple ID. A day the PC was '
-                'off is caught up once it is back on.',
+            description: Platform.isMacOS
+                ? 'Re-sign your sideloaded apps before their 7-day free signature '
+                    'expires. macOS runs this daily around midday, and iPASide does '
+                    'not need to be open \u2014 but your iPhone must be reachable and '
+                    'you must still be signed in to your Apple ID.'
+                : 'Re-sign your sideloaded apps before their 7-day free signature '
+                    'expires. Windows runs this daily around midday, and iPASide does '
+                    'not need to be open \u2014 but your iPhone must be plugged in and '
+                    'you must still be signed in to your Apple ID. A day the PC was '
+                    'off is caught up once it is back on.',
             control: AppToggle(
               value: vm.autoRefreshEnabled,
               onChanged: vm.autoRefreshBusy ? null : vm.setAutoRefreshEnabled,

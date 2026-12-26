@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import '../engine/engine.dart';
 import '../ui/shell/app_dialogs.dart';
 import 'account_selection.dart';
@@ -173,7 +175,8 @@ class AccountViewModel extends BaseViewModel {
 
   static String _revokeWarning(AccountCertificate certificate) {
     if (certificate.inUseHere) {
-      return 'This is the certificate iPASide signs with on this PC. Revoking it stops '
+      final String host = Platform.isMacOS ? 'this Mac' : 'this PC';
+      return 'This is the certificate iPASide signs with on $host. Revoking it stops '
           'every app it installed from opening, including LiveContainer, until you '
           'sideload or refresh something. Do it if Apple says you have too many '
           'certificates and you want to start fresh.';

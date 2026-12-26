@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -363,8 +365,11 @@ class _SideStoreCard extends StatelessWidget {
             const SizedBox(height: Space.s2),
             Text(
               vm.isPaired
-                  ? 'This build carries SideStore, and it has this PC\u2019s pairing '
-                      'file, so it can re-sign apps on the phone itself.'
+                  ? (Platform.isMacOS
+                      ? 'This build carries SideStore, and it has this Mac\u2019s pairing '
+                          'file, so it can re-sign apps on the phone itself.'
+                      : 'This build carries SideStore, and it has this PC\u2019s pairing '
+                          'file, so it can re-sign apps on the phone itself.')
                   : 'This build carries SideStore but has no pairing file yet, so it '
                       'cannot re-sign anything. Reinstall to deliver one.',
               style: context.t.bodyMuted,

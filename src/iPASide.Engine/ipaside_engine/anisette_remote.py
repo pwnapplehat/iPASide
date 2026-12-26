@@ -74,10 +74,10 @@ SERVERS: tuple[str, ...] = (
 #: Set to one server URL to use only that one (for a self-hosted server, or to test).
 SERVER_ENV = "IPASIDE_ANISETTE_SERVER"
 
-#: Bumped from remote-v3.json to force a clean re-provision with the coherent
-#: Mac identity and real Mac serial number (fixes Apple -29004 / -20970,
-#: matching nab138/isideload 1.0.1 commit 629759e).
-STATE_FILE = "remote-v3-2.json"
+#: Bumped from remote-v3-2.json to force a clean re-provision with
+#: X-Apple-I-SRL-NO and X-Apple-App-Info bound during start/finishMachineProvisioning
+#: (fixes remaining Apple -29004 environment mismatch, matching nab138/isideload 629759e).
+STATE_FILE = "remote-v3-3.json"
 DEFAULT_CLIENT_INFO = (
     "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 )
@@ -567,6 +567,8 @@ class RemoteAnisette:
             "Connection": "close",
             "User-Agent": identity.user_agent,
             "X-MMe-Client-Info": identity.client_info,
+            "X-Apple-App-Info": "com.apple.gs.xcode.auth",
+            "X-Apple-I-SRL-NO": SERIAL_NUMBER,
             "X-Apple-I-MD-LU": state.md_lu,
             "X-Mme-Device-Id": state.device_id,
         }
