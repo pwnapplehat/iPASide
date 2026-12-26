@@ -88,11 +88,16 @@ SITE="$("$PY_BIN" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])'
 STDLIB="$("$PY_BIN" -c 'import sysconfig; print(sysconfig.get_paths()["stdlib"])')"
 
 echo "== Installing runtime dependencies into $SITE =="
+# --only-binary cryptography prevents pip on Intel x86_64 from compiling
+# cryptography from source against the runner's Homebrew OpenSSL (which would
+# fail to load on clean Macs without /usr/local/opt/openssl@3).
 "$PY_BIN" -m pip install \
   --disable-pip-version-check \
   --no-warn-script-location \
   --no-warn-conflicts \
   --no-cache-dir \
+  --prefer-binary \
+  --only-binary cryptography \
   -r "$ROOT/src/iPASide.Engine/requirements.txt"
 
 echo "== Copying ipaside_engine package =="
@@ -162,6 +167,32 @@ cp -R "$APP_SRC" "$APP_BUNDLE"
 echo "== Embedding portable Python engine into iPASide.app/Contents/Resources/engine =="
 rm -rf "$APP_BUNDLE/Contents/Resources/engine"
 cp -R "$ENGINE_DIR" "$APP_BUNDLE/Contents/Resources/engine"
+
+echo "== Verifying no external/Homebrew dylib references in bundle =="
+"$PY_BIN" - "$APP_BUNDLE" <<'PYEOF'
+import os, subprocess, sys
+
+bundle = sys.argv[1]
+allowed = ("/usr/lib/", "/System/", "@rpath/", "@loader_path/", "@executable_path/")
+bad_refs = []
+for root, _, files in os.walk(bundle):
+    for fn in files:
+        if fn.endswith((".so", ".dylib")) or fn in ("python3", "python3.12", "iPASide"):
+            path = os.path.join(root, fn)
+            if os.path.islink(path):
+                continue
+            out = subprocess.run(["otool", "-L", path], capture_output=True, text=True)
+            for line in out.stdout.splitlines()[1:]:
+                dep = line.strip().split(" ", 1)[0]
+                if dep and not dep.startswith(allowed):
+                    bad_refs.append((path, dep))
+
+if bad_refs:
+    for path, dep in bad_refs:
+        print(f"ERROR: non-portable dylib reference: {path} -> {dep}", file=sys.stderr)
+    sys.exit(1)
+print("All Mach-O binaries are self-contained (zero Homebrew/external dylib refs)")
+PYEOF
 
 echo "== Code-signing iPASide.app =="
 ENTITLEMENTS="$ROOT/src/iPASide.Flutter/macos/Runner/Release.entitlements"
