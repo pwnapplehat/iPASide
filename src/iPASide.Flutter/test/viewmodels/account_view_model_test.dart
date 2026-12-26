@@ -1,4 +1,5 @@
 import 'dart:collection';
+import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -286,7 +287,10 @@ void main() {
       await vm.revoke(
         certificates.firstWhere((AccountCertificate c) => c.serial == ourSerial),
       );
-      expect(dialogs.confirms.last.message, contains('signs with on this PC'));
+      expect(
+        dialogs.confirms.last.message,
+        contains(Platform.isMacOS ? 'signs with on this Mac' : 'signs with on this PC'),
+      );
 
       await vm.revoke(
         certificates.firstWhere((AccountCertificate c) => c.serial == xcodeSerial),
