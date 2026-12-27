@@ -460,7 +460,7 @@ def test_plain_http_is_only_accepted_for_this_machine(monkeypatch: pytest.Monkey
 
 
 def test_the_built_in_servers_are_all_https_mac_services() -> None:
-    assert anisette_remote.SERVERS[0] == "https://mac-ani.jkcoxson.com"
+    assert anisette_remote.SERVERS[0] == "https://ani.iloader.app"
     assert len(anisette_remote.SERVERS) >= 2  # one service being down must not stop sign-in
     assert all(url.startswith("https://") for url in anisette_remote.SERVERS)
 

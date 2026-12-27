@@ -62,11 +62,11 @@ from wsproto.events import (
 from . import paths, tls
 from .anisette import AnisetteError
 
-#: Mac anisette servers, tried in this order. Matches iloader 2.4.7 / SideStore's
-#: official server list (the Windows ones are flaky and cannot do SMS two-factor).
+#: Mac anisette servers, tried in this order. Matches iloader 2.4.8 / SideStore's
+#: official server list (ani.iloader.app first, mac-ani.jkcoxson.com fallback).
 SERVERS: tuple[str, ...] = (
-    "https://mac-ani.jkcoxson.com",
     "https://ani.iloader.app",
+    "https://mac-ani.jkcoxson.com",
     "https://new.ani.sidestore.io",
     "https://ani3.stikstore.app",
 )
@@ -126,6 +126,7 @@ class Fetched:
 class _State:
     identifier: bytes
     adi_pb: bytes | None = None
+    server: str | None = None
 
     @classmethod
     def new(cls) -> _State:
@@ -276,7 +277,12 @@ def _load_state() -> _State:
         if len(identifier) != 16:
             raise ValueError("identifier length")
         adi = raw.get("adi_pb")
-        return _State(identifier, base64.b64decode(adi, validate=True) if adi else None)
+        srv = raw.get("server")
+        return _State(
+            identifier,
+            base64.b64decode(adi, validate=True) if adi else None,
+            srv.strip().rstrip("/") if isinstance(srv, str) and srv.strip() else None,
+        )
     except Exception:  # noqa: BLE001 - missing or damaged: start a fresh identity
         return _State.new()
 
@@ -371,8 +377,16 @@ class RemoteAnisette:
 
     def fetch(self) -> Fetched:
         """Fresh anisette headers, provisioning this install first if it has no identity yet."""
+        servers = list(self.servers())
+        # Stick to the server that provisioned the saved adi_pb first; sending one
+        # server's adi_pb to a different server triggers -45061 -> fresh _State.new(),
+        # which changes X-Mme-Device-Id and expires the user's Apple session (1100).
+        state = _load_state()
+        if state.adi_pb and state.server and state.server in servers:
+            servers.remove(state.server)
+            servers.insert(0, state.server)
         failures: list[str] = []
-        for server in self.servers():
+        for server in servers:
             try:
                 return self._fetch_from(server)
             except _Unavailable as exc:
