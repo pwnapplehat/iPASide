@@ -211,21 +211,21 @@ fi
 find "$APP_BUNDLE/Contents/Resources/engine" -type f \
   \( -name "*.dylib" -o -name "*.so" -o -name "python3" -o -name "python3.12" \) \
   ! -type l -print0 | while IFS= read -r -d '' bin; do
-  codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$bin"
+  codesign --force ${SIGN_EXTRA[@]+"${SIGN_EXTRA[@]}"} --sign "$SIGN_IDENTITY" "$bin"
 done
 
 # 2. Sign nested dylibs and frameworks inside Contents/Frameworks without app entitlements.
 if [[ -d "$APP_BUNDLE/Contents/Frameworks" ]]; then
   find "$APP_BUNDLE/Contents/Frameworks" -type f -name "*.dylib" ! -type l -print0 | while IFS= read -r -d '' dylib; do
-    codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$dylib"
+    codesign --force ${SIGN_EXTRA[@]+"${SIGN_EXTRA[@]}"} --sign "$SIGN_IDENTITY" "$dylib"
   done
   find "$APP_BUNDLE/Contents/Frameworks" -maxdepth 1 -name "*.framework" -print0 | while IFS= read -r -d '' fw; do
-    codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$fw"
+    codesign --force ${SIGN_EXTRA[@]+"${SIGN_EXTRA[@]}"} --sign "$SIGN_IDENTITY" "$fw"
   done
 fi
 
 # 3. Sign the top-level .app bundle with Release.entitlements (no --deep).
-codesign --force "${SIGN_EXTRA[@]}" \
+codesign --force ${SIGN_EXTRA[@]+"${SIGN_EXTRA[@]}"} \
   --entitlements "$ENTITLEMENTS" \
   --sign "$SIGN_IDENTITY" \
   "$APP_BUNDLE"
