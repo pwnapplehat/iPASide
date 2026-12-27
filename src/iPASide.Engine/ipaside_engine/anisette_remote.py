@@ -378,13 +378,25 @@ class RemoteAnisette:
     def fetch(self) -> Fetched:
         """Fresh anisette headers, provisioning this install first if it has no identity yet."""
         servers = list(self.servers())
-        # Stick to the server that provisioned the saved adi_pb first; sending one
-        # server's adi_pb to a different server triggers -45061 -> fresh _State.new(),
-        # which changes X-Mme-Device-Id and expires the user's Apple session (1100).
+        # Once an identity is provisioned on a specific server, NEVER silently jump to
+        # another server on a transient timeout: sending server A's adi_pb to server B
+        # triggers -45061 -> _State.new(), which replaces X-Mme-Device-Id and expires
+        # the user's active Apple Developer session (error 1100) mid-sideload.
         state = _load_state()
         if state.adi_pb and state.server and state.server in servers:
-            servers.remove(state.server)
-            servers.insert(0, state.server)
+            last_exc: _Unavailable | None = None
+            for attempt in range(2):
+                try:
+                    return self._fetch_from(state.server)
+                except _Unavailable as exc:
+                    last_exc = exc
+                    if attempt == 0:
+                        time.sleep(1.0)
+            host = urlparse(state.server).hostname or state.server
+            raise AnisetteError(
+                f"Could not reach {host} ({last_exc}). Check your internet connection "
+                "and try again in a moment."
+            )
         failures: list[str] = []
         for server in servers:
             try:
