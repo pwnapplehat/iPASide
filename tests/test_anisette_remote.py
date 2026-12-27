@@ -19,6 +19,7 @@ import uuid
 from typing import Any
 
 import pytest
+import requests
 from wsproto import ConnectionType, WSConnection
 from wsproto.events import (
     AcceptConnection,
@@ -579,3 +580,49 @@ def test_default_provider_uses_coherent_mac_identity_and_serial_number(
     for call in apple.calls:
         assert call["client_info"] == anisette_remote.DEFAULT_CLIENT_INFO
         assert call["user_agent"] == anisette_remote.DEFAULT_USER_AGENT
+
+
+@pytest.mark.parametrize("phase", ["start", "finish"])
+def test_apple_provisioning_http_error_is_traced_without_secrets(monkeypatch, phase):
+    secret = "SYNTHETIC-SECRET-CPIM"
+    body = {"Header": {}, "Request": {"cpim": secret} if phase == "finish" else {}}
+    url = FINISH_URL if phase == "finish" else START_URL
+    response = requests.Response()
+    response.status_code = 503
+    response._content = b"<html>SECRET-RESPONSE-BODY</html>"
+    monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: response)
+    state = anisette_remote._State.new()
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    with pytest.raises(AnisetteError, match=rf"HTTP 503 \({phase}\)"):
+        RemoteAnisette()._apple_post(url, body, identity, state)
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert f"AnisetteProvisioning/{phase} http=503" in trace
+    for value in (secret, "SECRET-RESPONSE-BODY", state.identifier_b64, state.md_lu, state.device_id, CLIENT_INFO, USER_AGENT):
+        assert value not in trace
+    assert not _state_file().exists()
+
+
+def test_apple_provisioning_transport_error_is_traced_without_secrets(monkeypatch):
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("SECRET-TRANSPORT-DETAIL")
+    monkeypatch.setattr(requests.Session, "post", fail)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    with pytest.raises(AnisetteError, match=r"start: ConnectionError"):
+        RemoteAnisette()._apple_post(START_URL, {"Request": {}}, identity, anisette_remote._State.new())
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "AnisetteProvisioning/start transport=ConnectionError" in trace
+    assert "SECRET-TRANSPORT-DETAIL" not in trace
+
+
+def test_apple_provisioning_success_is_traced_without_secrets(monkeypatch):
+    import plistlib
+    response = requests.Response()
+    response.status_code = 200
+    response._content = plistlib.dumps({"Response": {"spim": "SECRET-SPIM"}})
+    monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: response)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    result = RemoteAnisette()._apple_post(START_URL, {"Request": {}}, identity, anisette_remote._State.new())
+    assert result["spim"] == "SECRET-SPIM"
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "AnisetteProvisioning/start http=200" in trace
+    assert "SECRET-SPIM" not in trace

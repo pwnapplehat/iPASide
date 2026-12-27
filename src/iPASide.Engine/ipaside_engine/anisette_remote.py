@@ -61,6 +61,7 @@ from wsproto.events import (
 
 from . import paths, tls
 from .anisette import AnisetteError
+from .auth_trace import append_trace_line
 
 #: Mac anisette servers, tried in this order. Matches iloader 2.4.8 / SideStore's
 #: official server list (ani.iloader.app first, mac-ani.jkcoxson.com fallback).
@@ -587,6 +588,8 @@ class RemoteAnisette:
         """One request to Apple's provisioning service, on its own connection."""
         if not _apple_url(url):
             raise AnisetteError("Apple's provisioning address was not an Apple address.")
+        phase = "finish" if "cpim" in body.get("Request", {}) else "start"
+        label = f"AnisetteProvisioning/{phase}"
         headers = {
             "Content-Type": "text/x-xml-plist",
             "Accept": "*/*",
@@ -606,11 +609,15 @@ class RemoteAnisette:
                     url, data=plistlib.dumps(body), headers=headers, timeout=_HTTP_TIMEOUT, verify=tls.ca_bundle()
                 )
         except requests.RequestException as exc:
+            append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"transport={type(exc).__name__}"])
             raise AnisetteError(
-                f"Could not reach Apple's provisioning service ({type(exc).__name__}). Check your connection."
+                f"Could not reach Apple's provisioning service ({phase}: {type(exc).__name__}). Check your connection."
             ) from exc
+        append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"http={response.status_code}"])
         if response.status_code != 200:
-            raise AnisetteError(f"Apple's provisioning service answered HTTP {response.status_code}. Try again later.")
+            raise AnisetteError(
+                f"Apple's provisioning service answered HTTP {response.status_code} ({phase}). Try again later."
+            )
         try:
             parsed = _loads_plist(response.content)
         except Exception as exc:  # noqa: BLE001

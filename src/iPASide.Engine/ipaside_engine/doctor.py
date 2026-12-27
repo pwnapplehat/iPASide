@@ -195,11 +195,12 @@ def _check_anisette() -> Check:
     status = anisette.status()
     if status["provider"] == "remote":
         hosts = ", ".join(urlparse(server).hostname or server for server in status["servers"])
-        state = "identity provisioned" if status["state_cached"] else "will provision on first login"
+        cached = status["state_cached"]
+        state = "provisioning cache exists" if cached else "Apple provisioning required before sign-in"
         return {
             "name": "Anisette provider",
-            "status": OK,
-            "detail": f"remote Mac service ({hosts}); {state}",
+            "status": OK if cached else WARN,
+            "detail": f"remote Mac service ({hosts}); {state}; Apple reachability not tested",
         }
     try:
         version = metadata.version("Anisette")

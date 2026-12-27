@@ -52,6 +52,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from requests.adapters import HTTPAdapter
 
 from . import anisette, paths, tls
+from .auth_trace import TRACE_MAX_BYTES as _TRACE_MAX_BYTES, append_trace_line as _append_trace_line
 from .errors import EngineError
 
 # Configure the SRP library for Apple's variant (SHA-256, 2048-bit group,
@@ -170,8 +171,6 @@ def _html_error_page(content: bytes) -> bool:
     return snippet.startswith(b"<html") or snippet.startswith(b"<!doctype")
 
 
-_TRACE_FILE = "gsa-trace.log"
-_TRACE_MAX_BYTES = 200_000
 _TRACE_STATUS_KEYS = ("ec", "em", "hsc", "au")
 _TRANSIENT_RETRY_DELAYS: tuple[float, ...] = (0.4, 0.8, 1.6)
 _gsa_retry_connection: contextvars.ContextVar[bool] = contextvars.ContextVar(
@@ -192,18 +191,6 @@ def _gsa_request_context(label: str, *, retry_connection: bool) -> Iterator[None
     finally:
         _gsa_retry_connection.reset(retry_token)
         _gsa_trace_label.reset(label_token)
-
-
-def _append_trace_line(parts: list[str]) -> None:
-    try:
-        path = paths.data_dir() / _TRACE_FILE
-        if path.exists() and path.stat().st_size > _TRACE_MAX_BYTES:
-            tail = path.read_bytes()[-_TRACE_MAX_BYTES // 2 :]
-            path.write_bytes(tail[tail.find(b"\n") + 1 :])
-        with path.open("a", encoding="utf-8") as handle:
-            handle.write(" ".join(parts) + "\n")
-    except Exception:  # noqa: BLE001 - diagnostics must never break sign-in
-        return
 
 
 def _trace_transport(label: str, exc: BaseException, attempt: int) -> None:
