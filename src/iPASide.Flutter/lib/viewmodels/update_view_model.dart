@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import '../services/update_planner.dart';
 import '../services/update_service.dart';
@@ -140,12 +141,14 @@ class UpdateViewModel extends BaseViewModel {
   String? get message {
     if (_isDownloading) return 'Downloading\u2026';
     if (_launched) {
+      final String handoff = Platform.isMacOS
+          ? 'The disk image is open in Finder. Drag iPASide into Applications to finish updating.'
+          : 'The installer is running. iPASide will restart when it finishes.';
       // Prefer an exit-failure detail over the generic hand-off sentence.
       if (_last?.outcome == UpdateOutcome.error) {
-        return _last!.detail ??
-            'The installer is running. iPASide will restart when it finishes.';
+        return _last!.detail ?? handoff;
       }
-      return 'The installer is running. iPASide will restart when it finishes.';
+      return handoff;
     }
     if (_isBusy) return 'Checking for updates\u2026';
 
