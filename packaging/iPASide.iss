@@ -6,7 +6,7 @@
 ; Output: dist\installer\iPASide-Setup-<ver>-x64.exe
 
 #ifndef AppVersion
-  #define AppVersion "1.2.21"
+  #define AppVersion "1.3.0"
 #endif
 #define AppName "iPASide"
 #define AppPublisher "iPASide Contributors"

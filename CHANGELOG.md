@@ -4,6 +4,20 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.3.0] - 2026-12-27
+
+### Added
+
+- **Full native macOS support (Apple Silicon `arm64` and Intel `x86_64`).** iPASide now ships as self-contained macOS `.dmg` installers (`iPASide-1.3.0-macos-arm64.dmg` and `iPASide-1.3.0-macos-x86_64.dmg`) with an embedded Python 3.12 runtime, full Metal/Impeller rendering at native display refresh rate, crisp macOS HIG Dock icon, native file/folder dialogs, native traffic-light window chrome, `~/Library/Application Support/iPASide` storage, `usbmuxd` IPC pairing-record lookup (no `/var/db/lockdown` SIP issues), `launchd` LaunchAgent background auto-refresh (`~/Library/LaunchAgents/com.ipaside.autorefresh.plist`), and macOS `.dmg` self-update selection with SHA-256 verification.
+
+### Fixed
+
+- **Apple ID sign-in error `-20970` on valid accounts (issues #31, #32).** Added `"capp": "Xcode"` to GrandSlam `cpd` along with `X-Apple-Client-App-Name: Xcode` and `X-Apple-I-Client-Bundle-Id: com.apple.dt.Xcode` on both GrandSlam and remote anisette provisioning requests.
+- **Apple ID sign-in error `-29004` on fresh provisions (issues #29, #30).** Sent `X-Apple-I-SRL-NO` and `X-Apple-App-Info` during `startMachineProvisioning` / `finishMachineProvisioning` and bumped the remote anisette state file to `remote-v3-3.json` for clean re-provisioning.
+- **Mid-sideload `1100: Your session has expired` errors.** Remote anisette fetches now stay pinned to the server that provisioned the current identity (retrying once on transient errors) instead of sending one server's `adi_pb` to a different server, and `ani.iloader.app` is now tried first.
+- **Light-mode hover dark flicker in sidebar and buttons.** Replaced `Colors.transparent` (`#00000000`) fade targets with `surfaceHover.withValues(alpha: 0)` (and `danger.withValues(alpha: 0)` for destructive actions) so hover transitions interpolate smoothly without dipping through grey.
+- **False Diagnostics warning on end-user machines.** Removed the developer-only `Flutter SDK` check from `doctor` so end-user Diagnostics report `ok` when all runtime checks pass.
+
 ## [1.2.21] - 2026-12-26
 
 ### Fixed

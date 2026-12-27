@@ -544,9 +544,10 @@ def _cmd_livecontainer(args: argparse.Namespace) -> int:
 
         pairing = result.get("pairing") or {}
         if result.get("has_sidestore"):
+            host = "this Mac" if sys.platform == "darwin" else "this PC"
             if pairing.get("paired"):
                 print(
-                    "This build carries SideStore, and it has been given this PC's "
+                    f"This build carries SideStore, and it has been given {host}'s "
                     "pairing file, so it can refresh apps on the phone itself."
                 )
             else:
@@ -1228,7 +1229,8 @@ def _print_pairing_status(report: dict[str, Any]) -> None:
     if source == "imported":
         print(f"  Source: imported ({report.get('imported_path')})")
     elif source == "lockdown":
-        print("  Source: this PC's USB pairing record")
+        host = "this Mac" if sys.platform == "darwin" else "this PC"
+        print(f"  Source: {host}'s USB pairing record")
     else:
         print("  Source: none")
     print(f"  USB lockdown keys: {'yes' if report.get('has_lockdown') else 'no'}")

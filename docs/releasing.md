@@ -56,14 +56,28 @@ there is telling you something real about the build output.
 **4. Tag and publish.**
 
 ```powershell
-git tag -a v1.0.0 -m "iPASide 1.0.0 - ..."
-git push origin v1.0.0
-gh release create v1.0.0 --title "iPASide 1.0.0" --notes-file <notes> `
-  dist\installer\iPASide-Setup-1.0.0-x64.exe dist\installer\SHA256SUMS.txt
+git tag -a v1.3.0 -m "iPASide 1.3.0 - ..."
+git push origin v1.3.0
 ```
 
-`SHA256SUMS.txt` is not optional. The updater refuses to install anything it
-cannot verify against it, so a release without it strands every existing user.
+Wait for the tagged `macOS CI & Build` workflow (`.github/workflows/build-macos.yml`)
+to finish producing both `iPASide-1.3.0-macos-arm64.dmg` and
+`iPASide-1.3.0-macos-x86_64.dmg`, download both artifacts into `dist\installer\`,
+and generate ONE unified `dist\installer\SHA256SUMS.txt` covering all three
+installers (`iPASide-Setup-1.3.0-x64.exe`, `iPASide-1.3.0-macos-arm64.dmg`,
+`iPASide-1.3.0-macos-x86_64.dmg`) before publishing:
+
+```powershell
+gh release create v1.3.0 --title "iPASide 1.3.0" --notes-file <notes> `
+  dist\installer\iPASide-Setup-1.3.0-x64.exe `
+  dist\installer\iPASide-1.3.0-macos-arm64.dmg `
+  dist\installer\iPASide-1.3.0-macos-x86_64.dmg `
+  dist\installer\SHA256SUMS.txt
+```
+
+`SHA256SUMS.txt` is not optional. Both the Windows and macOS updaters refuse to
+install anything they cannot verify against it by filename, so a release without
+a unified `SHA256SUMS.txt` strands existing users.
 
 **5. Verify the published bytes.** Download the release and confirm the hash
 matches its own checksum file, so what users get is provably what you tested:

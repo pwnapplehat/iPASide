@@ -457,7 +457,7 @@ def _remote_pair_keys(udid: str, serial: str | None = None) -> dict[str, Any]:
             path = service.pair_record_path
             if not path.is_file():
                 raise PairingError(
-                    "Remote Pairing finished, but this PC has no pair record to read."
+                    f"Remote Pairing finished, but {_HOST_NOUN} has no pair record to read."
                 )
             parsed = plistlib.loads(path.read_bytes())
             if not isinstance(parsed, dict):
@@ -475,7 +475,7 @@ def _remote_pair_keys(udid: str, serial: str | None = None) -> dict[str, Any]:
     except Exception as exc:  # noqa: BLE001 - surface as pairing, not a traceback
         raise PairingError(
             "Could not create Remote Pairing keys over USB. Unlock the iPhone, "
-            f"keep it plugged in, and trust this PC, then try again. ({exc})"
+            f"keep it plugged in, and trust {_HOST_NOUN}, then try again. ({exc})"
         ) from exc
 
     public = parsed.get("public_key")
