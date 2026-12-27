@@ -328,7 +328,6 @@ def run_doctor() -> dict[str, Any]:
         _check_amds(),
         _check_anisette(),
         _check_bonjour(),
-        _check_flutter(),
         _check_devices(),
     ]
     has_fail = any(c["status"] == FAIL for c in checks)

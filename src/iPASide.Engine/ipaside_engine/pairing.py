@@ -26,7 +26,9 @@ and place the file.
 from __future__ import annotations
 
 import asyncio
+import os
 import plistlib
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterable
@@ -42,9 +44,11 @@ _LOCKDOWN_DIR = _APPLE_LOCKDOWN_DIR
 #: but not required for ``rp_pairing_file_read``.
 _RP_REQUIRED_KEYS = ("identifier", "public_key", "private_key")
 
+_HOST_NOUN = "this Mac" if sys.platform == "darwin" else "this PC"
+
 #: Why a lockdown-only file is not enough for EscapeOS on current iOS.
 MISSING_RP_WARNING = (
-    "This file has this PC's USB pairing keys, which SideStore and AltStore use "
+    f"This file has {_HOST_NOUN}'s USB pairing keys, which SideStore and AltStore use "
     "(same as iLoader, including iOS 15–18). "
     "EscapeOS and StikDebug on iOS 26.4 and later also need Remote Pairing keys. "
     "Plug the iPhone in over USB once, let iPASide create them, then place the file. "
@@ -54,7 +58,7 @@ MISSING_RP_WARNING = (
 HAS_RP_NOTE = (
     "This file is the iLoader-style merge: USB pairing plus Remote Pairing keys. "
     "EscapeOS can use it on iOS 18 (lockdown loopback) and iOS 26.4+ (Remote Pairing). "
-    "The phone does not need to stay connected to this PC."
+    f"The phone does not need to stay connected to {_HOST_NOUN}."
 )
 
 
@@ -676,8 +680,35 @@ def _installed_consumers(serial: str) -> tuple[list[dict[str, Any]], bool, str |
     return consumers, True, None
 
 
+def _load_lockdown_from_usbmux(udid: str) -> dict[str, Any]:
+    """Read the USB pairing record via usbmuxd IPC (required on macOS where
+    ``/var/db/lockdown`` is SIP-protected and ``C:\\ProgramData`` does not exist).
+    """
+    from pymobiledevice3.usbmux import create_mux
+
+    async def _read() -> dict[str, Any]:
+        mux = await create_mux()
+        try:
+            record = await mux.get_pair_record(udid)
+            if isinstance(record, (bytes, bytearray)):
+                record = plistlib.loads(record)
+            return record
+        finally:
+            await mux.close()
+
+    try:
+        parsed = asyncio.run(_read())
+    except Exception as exc:  # noqa: BLE001
+        raise PairingError(_missing_record_message()) from exc
+    if not isinstance(parsed, dict) or not parsed:
+        raise PairingError(_missing_record_message())
+    return parsed
+
+
 def _load_lockdown(udid: str, lockdown_dir: Path) -> dict[str, Any]:
     """The usbmux plist for ``udid``, or PairingError when there is none."""
+    if lockdown_dir == _APPLE_LOCKDOWN_DIR and os.name != "nt":
+        return _load_lockdown_from_usbmux(udid)
     source = _find_lockdown_file(udid, lockdown_dir)
     if source is None:
         raise PairingError(_missing_record_message())
@@ -767,7 +798,8 @@ def _folded_udid(value: str) -> str:
 
 
 def _missing_record_message() -> str:
+    host = "This Mac" if sys.platform == "darwin" else "This PC"
     return (
-        "This PC has no pairing record for the device, so on-device refresh cannot "
+        f"{host} has no pairing record for the device, so on-device refresh cannot "
         "be set up. Reconnect it over USB and trust this computer, then try again."
     )
