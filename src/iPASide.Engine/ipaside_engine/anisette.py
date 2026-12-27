@@ -623,16 +623,18 @@ def status() -> dict[str, Any]:
 
         state = paths.anisette_dir() / anisette_remote.STATE_FILE
         servers = anisette_remote.RemoteAnisette().servers()
+        legacy_cached = anisette_remote._legacy_state(list(servers)) is not None
     else:
         state = paths.anisette_state_file()
         servers = ()
+        legacy_cached = False
     return {
         # The local emulator package is only needed in local mode.
         "available": True if provider == "remote" else version is not None,
         "provider": provider,
         "servers": list(servers),
         "package_version": version,
-        "state_cached": state.exists(),
+        "state_cached": state.exists() or legacy_cached,
         "state_path": str(state),
         "newer_mac_identity": provider == "remote" and newer_mac_identity_active(),
     }
