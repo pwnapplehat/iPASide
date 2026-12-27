@@ -162,7 +162,7 @@ fi
 DMG_STAGE="$WORK_DIR/dmg"
 APP_BUNDLE="$DMG_STAGE/iPASide.app"
 mkdir -p "$DMG_STAGE"
-cp -R "$APP_SRC" "$APP_BUNDLE"
+ditto "$APP_SRC" "$APP_BUNDLE"
 
 echo "== Embedding portable Python engine into iPASide.app/Contents/Resources/engine =="
 rm -rf "$APP_BUNDLE/Contents/Resources/engine"
@@ -199,21 +199,38 @@ if bad_refs:
 print("All Mach-O binaries are self-contained (zero Homebrew/external dylib refs)")
 PYEOF
 
-echo "== Code-signing iPASide.app =="
+echo "== Code-signing iPASide.app (inside-out, no --deep) =="
 ENTITLEMENTS="$ROOT/src/iPASide.Flutter/macos/Runner/Release.entitlements"
-if [[ -n "${APPLE_SIGN_IDENTITY:-}" ]]; then
-  codesign --force --deep --options runtime --timestamp \
-    --entitlements "$ENTITLEMENTS" \
-    --sign "$APPLE_SIGN_IDENTITY" \
-    "$APP_BUNDLE"
-else
-  # Ad-hoc signature so Apple Silicon allows execution without Developer ID cert.
-  codesign --force --deep \
-    --entitlements "$ENTITLEMENTS" \
-    --sign - \
-    "$APP_BUNDLE"
+SIGN_IDENTITY="${APPLE_SIGN_IDENTITY:--}"
+SIGN_EXTRA=()
+if [[ "$SIGN_IDENTITY" != "-" ]]; then
+  SIGN_EXTRA=(--options runtime --timestamp)
 fi
-codesign --verify --deep --strict "$APP_BUNDLE"
+
+# 1. Sign all Mach-O binaries inside Contents/Resources/engine without app entitlements.
+find "$APP_BUNDLE/Contents/Resources/engine" -type f \
+  \( -name "*.dylib" -o -name "*.so" -o -name "python3" -o -name "python3.12" \) \
+  ! -type l -print0 | while IFS= read -r -d '' bin; do
+  codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$bin"
+done
+
+# 2. Sign nested dylibs and frameworks inside Contents/Frameworks without app entitlements.
+if [[ -d "$APP_BUNDLE/Contents/Frameworks" ]]; then
+  find "$APP_BUNDLE/Contents/Frameworks" -type f -name "*.dylib" ! -type l -print0 | while IFS= read -r -d '' dylib; do
+    codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$dylib"
+  done
+  find "$APP_BUNDLE/Contents/Frameworks" -maxdepth 1 -name "*.framework" -print0 | while IFS= read -r -d '' fw; do
+    codesign --force "${SIGN_EXTRA[@]}" --sign "$SIGN_IDENTITY" "$fw"
+  done
+fi
+
+# 3. Sign the top-level .app bundle with Release.entitlements (no --deep).
+codesign --force "${SIGN_EXTRA[@]}" \
+  --entitlements "$ENTITLEMENTS" \
+  --sign "$SIGN_IDENTITY" \
+  "$APP_BUNDLE"
+
+codesign --verify --deep --strict --verbose=2 "$APP_BUNDLE"
 
 echo "== Creating DMG =="
 ln -s /Applications "$DMG_STAGE/Applications"
