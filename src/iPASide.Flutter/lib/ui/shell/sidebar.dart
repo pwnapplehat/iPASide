@@ -133,7 +133,7 @@ class _SidebarItem extends StatelessWidget {
                     ? p.surfacePressed
                     : hovered
                         ? p.surfaceHover
-                        : Colors.transparent,
+                        : p.surfaceHover.withValues(alpha: 0),
             borderRadius: Radii.rSmall,
           ),
           child: Row(

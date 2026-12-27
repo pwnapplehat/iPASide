@@ -160,7 +160,7 @@ class GhostIconButton extends StatelessWidget {
       semanticsLabel: tooltip,
       builder: (hovered, pressed) {
         final bg = !hovered
-            ? Colors.transparent
+            ? (danger ? p.danger : p.surfaceHover).withValues(alpha: 0)
             : danger
                 ? (pressed ? p.dangerPressed : p.danger)
                 : (pressed ? p.surfacePressed : p.surfaceHover);

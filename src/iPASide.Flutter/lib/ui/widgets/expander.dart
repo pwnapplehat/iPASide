@@ -36,7 +36,9 @@ class Expander extends StatelessWidget {
             curve: Motion.curve,
             padding: Pad.expanderHeader,
             decoration: BoxDecoration(
-              color: hovered ? p.surfaceHover : Colors.transparent,
+              color: hovered
+                  ? p.surfaceHover
+                  : p.surfaceHover.withValues(alpha: 0),
               borderRadius: Radii.rMedium,
             ),
             child: Row(
