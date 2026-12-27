@@ -708,3 +708,13 @@ def test_legacy_provider_unavailable_does_not_reprovision_or_fallback(service, a
         assert path.read_text(encoding="utf-8") == raw
     finally:
         other.stop()
+
+
+def test_remote_status_reports_the_selected_legacy_cache_path(monkeypatch, service):
+    monkeypatch.delenv(anisette.PROVIDER_ENV, raising=False)
+    monkeypatch.setenv(anisette_remote.SERVER_ENV, service.url)
+    path, _, _ = _legacy_fixture(service.url)
+    status = anisette.status()
+    assert status["state_cached"] is True
+    assert status["state_path"] == str(path)
+    assert service.sessions == 0 and not service.get_headers_bodies
