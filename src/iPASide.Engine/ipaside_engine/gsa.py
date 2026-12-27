@@ -130,6 +130,7 @@ def _cpd(headers: dict[str, str]) -> dict[str, Any]:
     """
     cpd: dict[str, Any] = {
         "bootstrap": True,
+        "capp": "Xcode",
         "icscrec": True,
         "pbe": False,
         "prkgen": True,
@@ -428,6 +429,8 @@ def _gs_request(params: dict[str, Any], headers: dict[str, str]) -> dict[str, An
         "Accept": "text/x-xml-plist",
         "User-Agent": anisette.gsa_user_agent() or _GS_USER_AGENT,
         "X-MMe-Client-Info": _gsa_client_info(headers.get("X-MMe-Client-Info", "")),
+        "X-Apple-Client-App-Name": "Xcode",
+        "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
         "X-Apple-App-Info": _XCODE_APP_INFO,
         "X-Xcode-Version": _XCODE_VERSION,
         "X-Apple-I-SRL-NO": headers.get("X-Apple-I-SRL-NO") or _DEFAULT_SERIAL_NO,

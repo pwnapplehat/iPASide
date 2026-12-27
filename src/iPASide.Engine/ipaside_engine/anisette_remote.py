@@ -567,6 +567,8 @@ class RemoteAnisette:
             "Connection": "close",
             "User-Agent": identity.user_agent,
             "X-MMe-Client-Info": identity.client_info,
+            "X-Apple-Client-App-Name": "Xcode",
+            "X-Apple-I-Client-Bundle-Id": "com.apple.dt.Xcode",
             "X-Apple-App-Info": "com.apple.gs.xcode.auth",
             "X-Apple-I-SRL-NO": SERIAL_NUMBER,
             "X-Apple-I-MD-LU": state.md_lu,
