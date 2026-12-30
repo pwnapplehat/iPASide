@@ -76,14 +76,14 @@ def test_enumeration_failure_warns_rather_than_raising(fake_devices, monkeypatch
     assert "usbmuxd is not running" in check["detail"]
 
 
-def test_remote_anisette_diagnostics_warn_when_provisioning_is_required(monkeypatch):
+def test_remote_anisette_diagnostics_stay_ok_before_first_login(monkeypatch):
     from ipaside_engine import anisette, doctor
     monkeypatch.setattr(anisette, "status", lambda: {
         "provider": "remote", "servers": ["https://example.test"], "state_cached": False,
     })
     result = doctor._check_anisette()
-    assert result["status"] == doctor.WARN
-    assert "Apple provisioning required" in result["detail"]
+    assert result["status"] == doctor.OK
+    assert "will provision on first login" in result["detail"]
     assert "Apple reachability not tested" in result["detail"]
 
 

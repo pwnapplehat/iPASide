@@ -90,6 +90,7 @@ SERIAL_NUMBER = "C02000000000"
 _USER_AGENT = "iPASide"
 _HTTP_TIMEOUT = 20.0
 _WS_TIMEOUT = 30.0
+_PROVISION_503_DELAYS: tuple[float, ...] = (0.5, 1.5, 3.0)
 _PROVISIONING_DEADLINE = 90.0
 _CLIENT_INFO_TTL = 900.0
 _MAX_FIELD = 8192
@@ -652,17 +653,31 @@ class RemoteAnisette:
             "X-Apple-I-MD-LU": state.md_lu,
             "X-Mme-Device-Id": state.device_id,
         }
-        try:
-            with requests.Session() as session:
-                response = session.post(
-                    url, data=plistlib.dumps(body), headers=headers, timeout=_HTTP_TIMEOUT, verify=tls.ca_bundle()
+        payload = plistlib.dumps(body)
+        delays = _PROVISION_503_DELAYS
+        response: requests.Response | None = None
+        for attempt in range(len(delays) + 1):
+            try:
+                with requests.Session() as session:
+                    response = session.post(
+                        url, data=payload, headers=headers, timeout=_HTTP_TIMEOUT, verify=tls.ca_bundle()
+                    )
+            except requests.RequestException as exc:
+                append_trace_line(
+                    [datetime.now().isoformat(timespec="seconds"), label, f"transport={type(exc).__name__}"]
                 )
-        except requests.RequestException as exc:
-            append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"transport={type(exc).__name__}"])
-            raise AnisetteError(
-                f"Could not reach Apple's provisioning service ({phase}: {type(exc).__name__}). Check your connection."
-            ) from exc
-        append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"http={response.status_code}"])
+                raise AnisetteError(
+                    f"Could not reach Apple's provisioning service ({phase}: {type(exc).__name__}). Check your connection."
+                ) from exc
+            trace_parts = [datetime.now().isoformat(timespec="seconds"), label, f"http={response.status_code}"]
+            if attempt > 0:
+                trace_parts.append(f"attempt={attempt + 1}")
+            append_trace_line(trace_parts)
+            if response.status_code == 503 and attempt < len(delays):
+                time.sleep(delays[attempt])
+                continue
+            break
+        assert response is not None
         if response.status_code != 200:
             raise AnisetteError(
                 f"Apple's provisioning service answered HTTP {response.status_code} ({phase}). Try again later."

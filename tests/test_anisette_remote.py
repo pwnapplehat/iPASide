@@ -590,6 +590,7 @@ def test_apple_provisioning_http_error_is_traced_without_secrets(monkeypatch, ph
     response = requests.Response()
     response.status_code = 503
     response._content = b"<html>SECRET-RESPONSE-BODY</html>"
+    monkeypatch.setattr(anisette_remote, "_PROVISION_503_DELAYS", ())
     monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: response)
     state = anisette_remote._State.new()
     identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
@@ -718,3 +719,51 @@ def test_remote_status_reports_the_selected_legacy_cache_path(monkeypatch, servi
     assert status["state_cached"] is True
     assert status["state_path"] == str(path)
     assert service.sessions == 0 and not service.get_headers_bodies
+
+
+def test_apple_provisioning_retries_transient_503_and_recovers(monkeypatch):
+    import plistlib
+
+    calls = 0
+
+    def fake_post(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        resp = requests.Response()
+        if calls < 3:
+            resp.status_code = 503
+            resp._content = b"<html>Service Unavailable</html>"
+        else:
+            resp.status_code = 200
+            resp._content = plistlib.dumps({"Response": {"spim": "OK-SPIM"}})
+        return resp
+
+    monkeypatch.setattr(anisette_remote, "_PROVISION_503_DELAYS", (0.0, 0.0, 0.0))
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    result = RemoteAnisette()._apple_post(START_URL, {"Header": {}, "Request": {}}, identity, anisette_remote._State.new())
+    assert result["spim"] == "OK-SPIM"
+    assert calls == 3
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "AnisetteProvisioning/start http=503\n" in trace
+    assert "AnisetteProvisioning/start http=503 attempt=2\n" in trace
+    assert "AnisetteProvisioning/start http=200 attempt=3\n" in trace
+
+
+def test_apple_provisioning_exhausts_503_retries_and_raises(monkeypatch):
+    calls = 0
+
+    def fake_post(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        resp = requests.Response()
+        resp.status_code = 503
+        resp._content = b"<html>Service Unavailable</html>"
+        return resp
+
+    monkeypatch.setattr(anisette_remote, "_PROVISION_503_DELAYS", (0.0, 0.0))
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    with pytest.raises(AnisetteError, match=r"HTTP 503 \(start\)"):
+        RemoteAnisette()._apple_post(START_URL, {"Header": {}, "Request": {}}, identity, anisette_remote._State.new())
+    assert calls == 3
