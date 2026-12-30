@@ -61,6 +61,7 @@ from wsproto.events import (
 
 from . import paths, tls
 from .anisette import AnisetteError
+from .auth_trace import append_trace_line
 
 #: Mac anisette servers, tried in this order. Matches iloader 2.4.8 / SideStore's
 #: official server list (ani.iloader.app first, mac-ani.jkcoxson.com fallback).
@@ -78,6 +79,9 @@ SERVER_ENV = "IPASIDE_ANISETTE_SERVER"
 #: X-Apple-I-SRL-NO and X-Apple-App-Info bound during start/finishMachineProvisioning
 #: (fixes remaining Apple -29004 environment mismatch, matching nab138/isideload 629759e).
 STATE_FILE = "remote-v3-3.json"
+# v1.2.20 and earlier cached a server-bound identity with serial "0".
+LEGACY_STATE_FILE = "remote-v3.json"
+_LEGACY_DISABLED_FILE = "remote-v3-legacy-disabled"
 DEFAULT_CLIENT_INFO = (
     "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 )
@@ -270,9 +274,9 @@ def _state_path() -> Path:
     return paths.anisette_dir() / STATE_FILE
 
 
-def _load_state() -> _State:
+def _read_state(path: Path) -> _State | None:
     try:
-        raw = json.loads(_state_path().read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8"))
         identifier = base64.b64decode(raw["identifier"], validate=True)
         if len(identifier) != 16:
             raise ValueError("identifier length")
@@ -283,8 +287,33 @@ def _load_state() -> _State:
             base64.b64decode(adi, validate=True) if adi else None,
             srv.strip().rstrip("/") if isinstance(srv, str) and srv.strip() else None,
         )
-    except Exception:  # noqa: BLE001 - missing or damaged: start a fresh identity
-        return _State.new()
+    except Exception:  # noqa: BLE001 - missing or damaged cache
+        return None
+
+
+def _load_state() -> _State:
+    return _read_state(_state_path()) or _State.new()
+
+
+def _legacy_state(servers: list[str]) -> _State | None:
+    """Preserve an existing, provider-pinned legacy identity across an upgrade.
+
+    A new-format identity takes precedence. Never send an old provisioning
+    blob to a different server or resume one Apple has explicitly rejected.
+    """
+    directory = paths.anisette_dir()
+    if _state_path().exists() or (directory / _LEGACY_DISABLED_FILE).exists():
+        return None
+    state = _read_state(directory / LEGACY_STATE_FILE)
+    if state and state.adi_pb and state.server and state.server in servers:
+        return state
+    return None
+
+
+def _disable_legacy_state() -> None:
+    directory = paths.anisette_dir()
+    if (directory / LEGACY_STATE_FILE).exists():
+        (directory / _LEGACY_DISABLED_FILE).touch()
 
 
 def _save_state(state: _State, server: str) -> None:
@@ -301,6 +330,7 @@ def _save_state(state: _State, server: str) -> None:
 
 def reset_state() -> None:
     """Forget the provisioned identity; the next sign-in provisions a new one."""
+    _disable_legacy_state()
     _state_path().unlink(missing_ok=True)
 
 
@@ -378,6 +408,21 @@ class RemoteAnisette:
     def fetch(self) -> Fetched:
         """Fresh anisette headers, provisioning this install first if it has no identity yet."""
         servers = list(self.servers())
+        legacy = _legacy_state(servers)
+        if legacy is not None:
+            assert legacy.server is not None
+            try:
+                # Match the original provider-reported identity and serial. Do
+                # not mix a legacy blob with the new hard-coded default identity.
+                identity = self._reported_client_identity(legacy.server)
+                return self._headers(legacy.server, identity, legacy, serial_number="0")
+            except _NeedsProvisioning:
+                # The original provider explicitly rejected the cache. The old
+                # file remains intact for recovery, but must not be reused.
+                _disable_legacy_state()
+            except _Unavailable as exc:
+                host = urlparse(legacy.server).hostname or legacy.server
+                raise AnisetteError(f"Could not reach {host} ({exc}). Try again later.") from None
         # Once an identity is provisioned on a specific server, NEVER silently jump to
         # another server on a transient timeout: sending server A's adi_pb to server B
         # triggers -45061 -> _State.new(), which replaces X-Mme-Device-Id and expires
@@ -432,6 +477,9 @@ class RemoteAnisette:
     def _client_identity(self, server: str) -> ClientIdentity:
         if self._client_info_override is not None:
             return self._client_info_override
+        return self._reported_client_identity(server)
+
+    def _reported_client_identity(self, server: str) -> ClientIdentity:
         cached = self._identity.get(server)
         if cached and time.monotonic() - cached[0] < _CLIENT_INFO_TTL:
             return cached[1]
@@ -473,7 +521,9 @@ class RemoteAnisette:
             raise _Unavailable("did not answer with JSON") from exc
 
     # -- headers ----------------------------------------------------------------- #
-    def _headers(self, server: str, identity: ClientIdentity, state: _State) -> Fetched:
+    def _headers(
+        self, server: str, identity: ClientIdentity, state: _State, *, serial_number: str = SERIAL_NUMBER
+    ) -> Fetched:
         assert state.adi_pb is not None
         data = self._post_json(
             f"{server}/v3/get_headers",
@@ -495,7 +545,7 @@ class RemoteAnisette:
             "X-Apple-I-MD-LU": state.md_lu,
             "X-Apple-I-MD-M": _clean_header_value("X-Apple-I-MD-M", data.get("X-Apple-I-MD-M")),
             "X-Apple-I-MD-RINFO": _clean_header_value("X-Apple-I-MD-RINFO", data.get("X-Apple-I-MD-RINFO")),
-            "X-Apple-I-SRL-NO": SERIAL_NUMBER,
+            "X-Apple-I-SRL-NO": serial_number,
             "X-Mme-Device-Id": state.device_id,
         }
         return Fetched(headers=headers, identity=identity, server=server)
@@ -587,6 +637,8 @@ class RemoteAnisette:
         """One request to Apple's provisioning service, on its own connection."""
         if not _apple_url(url):
             raise AnisetteError("Apple's provisioning address was not an Apple address.")
+        phase = "finish" if "cpim" in body.get("Request", {}) else "start"
+        label = f"AnisetteProvisioning/{phase}"
         headers = {
             "Content-Type": "text/x-xml-plist",
             "Accept": "*/*",
@@ -606,11 +658,15 @@ class RemoteAnisette:
                     url, data=plistlib.dumps(body), headers=headers, timeout=_HTTP_TIMEOUT, verify=tls.ca_bundle()
                 )
         except requests.RequestException as exc:
+            append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"transport={type(exc).__name__}"])
             raise AnisetteError(
-                f"Could not reach Apple's provisioning service ({type(exc).__name__}). Check your connection."
+                f"Could not reach Apple's provisioning service ({phase}: {type(exc).__name__}). Check your connection."
             ) from exc
+        append_trace_line([datetime.now().isoformat(timespec="seconds"), label, f"http={response.status_code}"])
         if response.status_code != 200:
-            raise AnisetteError(f"Apple's provisioning service answered HTTP {response.status_code}. Try again later.")
+            raise AnisetteError(
+                f"Apple's provisioning service answered HTTP {response.status_code} ({phase}). Try again later."
+            )
         try:
             parsed = _loads_plist(response.content)
         except Exception as exc:  # noqa: BLE001

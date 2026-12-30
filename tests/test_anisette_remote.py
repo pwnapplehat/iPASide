@@ -19,6 +19,7 @@ import uuid
 from typing import Any
 
 import pytest
+import requests
 from wsproto import ConnectionType, WSConnection
 from wsproto.events import (
     AcceptConnection,
@@ -579,3 +580,141 @@ def test_default_provider_uses_coherent_mac_identity_and_serial_number(
     for call in apple.calls:
         assert call["client_info"] == anisette_remote.DEFAULT_CLIENT_INFO
         assert call["user_agent"] == anisette_remote.DEFAULT_USER_AGENT
+
+
+@pytest.mark.parametrize("phase", ["start", "finish"])
+def test_apple_provisioning_http_error_is_traced_without_secrets(monkeypatch, phase):
+    secret = "SYNTHETIC-SECRET-CPIM"
+    body = {"Header": {}, "Request": {"cpim": secret} if phase == "finish" else {}}
+    url = FINISH_URL if phase == "finish" else START_URL
+    response = requests.Response()
+    response.status_code = 503
+    response._content = b"<html>SECRET-RESPONSE-BODY</html>"
+    monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: response)
+    state = anisette_remote._State.new()
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    with pytest.raises(AnisetteError, match=rf"HTTP 503 \({phase}\)"):
+        RemoteAnisette()._apple_post(url, body, identity, state)
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert f"AnisetteProvisioning/{phase} http=503" in trace
+    for value in (secret, "SECRET-RESPONSE-BODY", state.identifier_b64, state.md_lu, state.device_id, CLIENT_INFO, USER_AGENT):
+        assert value not in trace
+    assert not _state_file().exists()
+
+
+def test_apple_provisioning_transport_error_is_traced_without_secrets(monkeypatch):
+    def fail(*args, **kwargs):
+        raise requests.ConnectionError("SECRET-TRANSPORT-DETAIL")
+    monkeypatch.setattr(requests.Session, "post", fail)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    with pytest.raises(AnisetteError, match=r"start: ConnectionError"):
+        RemoteAnisette()._apple_post(START_URL, {"Request": {}}, identity, anisette_remote._State.new())
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "AnisetteProvisioning/start transport=ConnectionError" in trace
+    assert "SECRET-TRANSPORT-DETAIL" not in trace
+
+
+def test_apple_provisioning_success_is_traced_without_secrets(monkeypatch):
+    import plistlib
+    response = requests.Response()
+    response.status_code = 200
+    response._content = plistlib.dumps({"Response": {"spim": "SECRET-SPIM"}})
+    monkeypatch.setattr(requests.Session, "post", lambda *args, **kwargs: response)
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    result = RemoteAnisette()._apple_post(START_URL, {"Request": {}}, identity, anisette_remote._State.new())
+    assert result["spim"] == "SECRET-SPIM"
+    trace = (paths.data_dir() / "gsa-trace.log").read_text(encoding="utf-8")
+    assert "AnisetteProvisioning/start http=200" in trace
+    assert "SECRET-SPIM" not in trace
+
+
+def _legacy_fixture(server: str):
+    identifier = b"legacy-identifier"[:16]
+    path = paths.anisette_dir() / anisette_remote.LEGACY_STATE_FILE
+    raw = json.dumps({"identifier": base64.b64encode(identifier).decode(),
+                      "adi_pb": base64.b64encode(ADI_PB).decode(), "server": server})
+    path.write_text(raw, encoding="utf-8")
+    return path, raw, identifier
+
+
+def test_upgrade_reuses_legacy_provider_bound_identity_without_provisioning(service, apple):
+    path, raw, identifier = _legacy_fixture(service.url)
+    other = FakeService()
+    other.start()
+    try:
+        provider = RemoteAnisette(servers=(other.url, service.url))
+        first = provider.fetch()
+        second = RemoteAnisette(servers=(other.url, service.url)).fetch()
+        assert first.identity.client_info == CLIENT_INFO
+        assert first.headers["X-Apple-I-SRL-NO"] == "0"
+        assert first.headers["X-Mme-Device-Id"] == second.headers["X-Mme-Device-Id"] == str(uuid.UUID(bytes=identifier))
+        assert len(service.get_headers_bodies) == 2
+        assert not other.get_headers_bodies and not apple.calls
+        assert not _state_file().exists()
+        assert path.read_text(encoding="utf-8") == raw
+    finally:
+        other.stop()
+
+
+def test_legacy_cache_does_not_override_modern_identity(service, apple):
+    path, raw, _ = _legacy_fixture(service.url)
+    modern = anisette_remote._State.new()
+    modern.adi_pb = ADI_PB
+    anisette_remote._save_state(modern, service.url)
+    fetched = RemoteAnisette(servers=(service.url,)).fetch()
+    assert fetched.headers["X-Apple-I-SRL-NO"] == anisette_remote.SERIAL_NUMBER
+    assert fetched.headers["X-Mme-Device-Id"] == modern.device_id
+    assert path.read_text(encoding="utf-8") == raw
+    assert not apple.calls
+
+
+def test_rejected_legacy_cache_is_retained_but_not_reused(service, apple):
+    path, raw, identifier = _legacy_fixture(service.url)
+    service.get_headers_replies = [{"result": "GetHeadersError", "message": "ADI error -45061"}, FakeService.headers_ok()]
+    fetched = RemoteAnisette(servers=(service.url,)).fetch()
+    assert fetched.headers["X-Mme-Device-Id"] != str(uuid.UUID(bytes=identifier))
+    assert service.sessions == 1 and len(apple.calls) == 2
+    assert _state_file().exists()
+    assert (paths.anisette_dir() / anisette_remote._LEGACY_DISABLED_FILE).exists()
+    assert path.read_text(encoding="utf-8") == raw
+
+
+def test_explicit_reset_disables_legacy_cache_and_preserves_file(service, apple):
+    path, raw, identifier = _legacy_fixture(service.url)
+    anisette_remote.reset_state()
+    fetched = RemoteAnisette(servers=(service.url,)).fetch()
+    assert fetched.headers["X-Mme-Device-Id"] != str(uuid.UUID(bytes=identifier))
+    assert service.sessions == 1
+    assert path.read_text(encoding="utf-8") == raw
+
+
+def test_legacy_cache_never_crosses_provider_boundary(service, apple):
+    path, raw, _ = _legacy_fixture("https://different.example.test")
+    fetched = RemoteAnisette(servers=(service.url,)).fetch()
+    assert service.sessions == 1 and fetched.headers["X-Apple-I-SRL-NO"] == anisette_remote.SERIAL_NUMBER
+    assert path.read_text(encoding="utf-8") == raw
+
+
+def test_legacy_provider_unavailable_does_not_reprovision_or_fallback(service, apple):
+    path, raw, identifier = _legacy_fixture(service.url)
+    other = FakeService()
+    other.start()
+    service.get_headers_replies = [503]
+    try:
+        with pytest.raises(AnisetteError, match="Could not reach"):
+            RemoteAnisette(servers=(service.url, other.url)).fetch()
+        assert service.sessions == other.sessions == 0
+        assert not other.get_headers_bodies and not apple.calls
+        assert path.read_text(encoding="utf-8") == raw
+    finally:
+        other.stop()
+
+
+def test_remote_status_reports_the_selected_legacy_cache_path(monkeypatch, service):
+    monkeypatch.delenv(anisette.PROVIDER_ENV, raising=False)
+    monkeypatch.setenv(anisette_remote.SERVER_ENV, service.url)
+    path, _, _ = _legacy_fixture(service.url)
+    status = anisette.status()
+    assert status["state_cached"] is True
+    assert status["state_path"] == str(path)
+    assert service.sessions == 0 and not service.get_headers_bodies

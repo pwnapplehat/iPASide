@@ -623,6 +623,8 @@ def status() -> dict[str, Any]:
 
         state = paths.anisette_dir() / anisette_remote.STATE_FILE
         servers = anisette_remote.RemoteAnisette().servers()
+        if anisette_remote._legacy_state(list(servers)) is not None:
+            state = paths.anisette_dir() / anisette_remote.LEGACY_STATE_FILE
     else:
         state = paths.anisette_state_file()
         servers = ()
