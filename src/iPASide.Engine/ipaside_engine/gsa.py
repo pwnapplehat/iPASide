@@ -52,7 +52,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from requests.adapters import HTTPAdapter
 
 from . import anisette, paths, tls
-from .auth_trace import TRACE_MAX_BYTES as _TRACE_MAX_BYTES, append_trace_line as _append_trace_line
+from .auth_trace import append_trace_line as _append_trace_line
 from .errors import EngineError
 
 # Configure the SRP library for Apple's variant (SHA-256, 2048-bit group,
