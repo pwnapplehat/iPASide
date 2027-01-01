@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import pkcs12
 from cryptography.x509.oid import NameOID
 
-from ipaside_engine import livecontainer, provision, signing
+from ipaside_engine import livecontainer, provision
 
 TEAM = "ASK9QR9SBC"
 SERIAL = "29C8EC73C890EBCA0EE74E017975D97B"
