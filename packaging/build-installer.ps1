@@ -6,7 +6,7 @@
 # Usage (from repo root):  pwsh packaging/build-installer.ps1 -Version 1.0.0
 
 param(
-    [string]$Version = "1.3.0",
+    [string]$Version = "1.3.1",
     [string]$Python = "",
     [string]$Flutter = ""
 )

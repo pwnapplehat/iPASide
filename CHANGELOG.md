@@ -4,6 +4,13 @@ All notable changes to iPASide are documented here. This project adheres to
 [Semantic Versioning](https://semver.org/) and
 [Keep a Changelog](https://keepachangelog.com/).
 
+## [1.3.1] - 2027-01-02
+
+### Fixed
+
+- **Apple ID sign-in error `-20970` on valid accounts (2027-01-01 Apple serial rotation).** Apple began rejecting `X-Apple-I-SRL-NO: C02000000000` (and legacy serial `0`) at `GsService2/init` on 2027-01-01. Rotated the anisette machine serial to `C02000010000` across both MidService provisioning (`startMachineProvisioning` / `finishMachineProvisioning`) and `GsService2` requests, and bumped the remote anisette state file to `remote-v3-4.json` so existing installs cleanly re-provision under the new serial.
+- **Transient HTTP 503 retries and diagnostics for Apple machine provisioning (issue #33, PR #34).** Added bounded backoff retries (up to 3 retries on fresh sessions) to `RemoteAnisette._apple_post()` on HTTP 503, recorded sanitized `AnisetteProvisioning/start|finish` HTTP status and transport events in `gsa-trace.log` without secrets, and clarified Diagnostics' anisette status to note that Apple reachability is not tested live.
+
 ## [1.3.0] - 2026-12-27
 
 ### Added

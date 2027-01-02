@@ -76,12 +76,9 @@ SERVERS: tuple[str, ...] = (
 SERVER_ENV = "IPASIDE_ANISETTE_SERVER"
 
 #: Bumped from remote-v3-3.json to force a clean re-provision after Apple began
-#: rejecting X-Apple-I-SRL-NO: C02000000000 with -20970 on 2027-01-01 (matches
-#: iLoader 2.4.9 / isideload 1.0.4 / Freeside rotation to C02000010000).
+#: rejecting X-Apple-I-SRL-NO: C02000000000 (and legacy serial "0") with -20970
+#: on 2027-01-01 (matches iLoader 2.4.9 / isideload 1.0.4 / Freeside rotation).
 STATE_FILE = "remote-v3-4.json"
-# v1.2.20 and earlier cached a server-bound identity with serial "0".
-LEGACY_STATE_FILE = "remote-v3.json"
-_LEGACY_DISABLED_FILE = "remote-v3-legacy-disabled"
 DEFAULT_CLIENT_INFO = (
     "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 )
@@ -296,27 +293,6 @@ def _load_state() -> _State:
     return _read_state(_state_path()) or _State.new()
 
 
-def _legacy_state(servers: list[str]) -> _State | None:
-    """Preserve an existing, provider-pinned legacy identity across an upgrade.
-
-    A new-format identity takes precedence. Never send an old provisioning
-    blob to a different server or resume one Apple has explicitly rejected.
-    """
-    directory = paths.anisette_dir()
-    if _state_path().exists() or (directory / _LEGACY_DISABLED_FILE).exists():
-        return None
-    state = _read_state(directory / LEGACY_STATE_FILE)
-    if state and state.adi_pb and state.server and state.server in servers:
-        return state
-    return None
-
-
-def _disable_legacy_state() -> None:
-    directory = paths.anisette_dir()
-    if (directory / LEGACY_STATE_FILE).exists():
-        (directory / _LEGACY_DISABLED_FILE).touch()
-
-
 def _save_state(state: _State, server: str) -> None:
     payload = {
         "identifier": state.identifier_b64,
@@ -331,7 +307,6 @@ def _save_state(state: _State, server: str) -> None:
 
 def reset_state() -> None:
     """Forget the provisioned identity; the next sign-in provisions a new one."""
-    _disable_legacy_state()
     _state_path().unlink(missing_ok=True)
 
 
@@ -409,21 +384,6 @@ class RemoteAnisette:
     def fetch(self) -> Fetched:
         """Fresh anisette headers, provisioning this install first if it has no identity yet."""
         servers = list(self.servers())
-        legacy = _legacy_state(servers)
-        if legacy is not None:
-            assert legacy.server is not None
-            try:
-                # Match the original provider-reported identity and serial. Do
-                # not mix a legacy blob with the new hard-coded default identity.
-                identity = self._reported_client_identity(legacy.server)
-                return self._headers(legacy.server, identity, legacy, serial_number="0")
-            except _NeedsProvisioning:
-                # The original provider explicitly rejected the cache. The old
-                # file remains intact for recovery, but must not be reused.
-                _disable_legacy_state()
-            except _Unavailable as exc:
-                host = urlparse(legacy.server).hostname or legacy.server
-                raise AnisetteError(f"Could not reach {host} ({exc}). Try again later.") from None
         # Once an identity is provisioned on a specific server, NEVER silently jump to
         # another server on a transient timeout: sending server A's adi_pb to server B
         # triggers -45061 -> _State.new(), which replaces X-Mme-Device-Id and expires

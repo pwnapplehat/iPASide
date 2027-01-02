@@ -6,8 +6,8 @@
 #   iPASide.app/Contents/Resources/engine/python/bin/python3
 #
 # Usage (from repo root on macOS):
-#   bash packaging/build-macos-dmg.sh --version 1.3.0 --arch arm64
-#   bash packaging/build-macos-dmg.sh --version 1.3.0 --arch x86_64
+#   bash packaging/build-macos-dmg.sh --version 1.3.1 --arch arm64
+#   bash packaging/build-macos-dmg.sh --version 1.3.1 --arch x86_64
 
 set -euo pipefail
 
