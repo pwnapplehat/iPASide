@@ -572,14 +572,42 @@ def test_parse_identity_normalizes_macos_os_token() -> None:
 def test_default_provider_uses_coherent_mac_identity_and_serial_number(
     service: FakeService, apple: AppleRecorder
 ) -> None:
-    """Issues #28/#29 (isideload 1.0.1): default identity + C02000000000 serial number."""
+    """Default Mac identity + rotated C02000010000 serial and remote-v3-4.json state file."""
+    assert anisette_remote.SERIAL_NUMBER == "C02000010000"
+    assert anisette_remote.STATE_FILE == "remote-v3-4.json"
     fetched = RemoteAnisette(servers=(service.url,)).fetch()
     assert fetched.identity.client_info == anisette_remote.DEFAULT_CLIENT_INFO
     assert fetched.identity.user_agent == anisette_remote.DEFAULT_USER_AGENT
-    assert fetched.headers["X-Apple-I-SRL-NO"] == "C02000000000"
+    assert fetched.headers["X-Apple-I-SRL-NO"] == "C02000010000"
     for call in apple.calls:
         assert call["client_info"] == anisette_remote.DEFAULT_CLIENT_INFO
         assert call["user_agent"] == anisette_remote.DEFAULT_USER_AGENT
+
+
+@pytest.mark.parametrize("phase", ["start", "finish"])
+def test_apple_post_sends_rotated_serial_and_xcode_headers(
+    monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    import plistlib
+
+    captured: dict[str, str] = {}
+
+    def fake_post(self_session, url, *, data=None, headers=None, timeout=None, verify=None):
+        captured.update(headers or {})
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = plistlib.dumps({"Response": {"spim": "S", "ptm": "P", "tk": "T"}})
+        return resp
+
+    monkeypatch.setattr(requests.Session, "post", fake_post)
+    url = FINISH_URL if phase == "finish" else START_URL
+    body = {"Header": {}, "Request": {"cpim": "C"} if phase == "finish" else {}}
+    identity = anisette_remote.ClientIdentity(CLIENT_INFO, USER_AGENT)
+    RemoteAnisette()._apple_post(url, body, identity, anisette_remote._State.new())
+    assert captured["X-Apple-I-SRL-NO"] == "C02000010000"
+    assert captured["X-Apple-App-Info"] == "com.apple.gs.xcode.auth"
+    assert captured["X-Apple-Client-App-Name"] == "Xcode"
+    assert captured["X-Apple-I-Client-Bundle-Id"] == "com.apple.dt.Xcode"
 
 
 @pytest.mark.parametrize("phase", ["start", "finish"])

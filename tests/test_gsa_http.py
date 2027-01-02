@@ -769,14 +769,21 @@ def test_gs_request_sends_serial_app_info_and_xcode_version_headers(
         return _plist_response({"ec": 0})
 
     monkeypatch.setattr(gsa, "_gsa_http", fake_http)
+    assert gsa._DEFAULT_SERIAL_NO == "C02000010000"
     gsa._gs_request(
         {"o": "init", "u": "probe@example.invalid"},
-        {**_ANISETTES, "X-Apple-I-SRL-NO": "C02000000000"},
+        {**_ANISETTES, "X-Apple-I-SRL-NO": "C02000010000"},
     )
-    assert captured["X-Apple-I-SRL-NO"] == "C02000000000"
+    assert captured["X-Apple-I-SRL-NO"] == "C02000010000"
     assert captured["X-Apple-App-Info"] == "com.apple.gs.xcode.auth"
+    assert captured["X-Apple-Client-App-Name"] == "Xcode"
+    assert captured["X-Apple-I-Client-Bundle-Id"] == "com.apple.dt.Xcode"
     assert captured["X-Xcode-Version"] == "27.0 (27A5218g)"
     assert captured["Accept"] == "text/x-xml-plist"
+
+    captured.clear()
+    gsa._gs_request({"o": "init", "u": "probe@example.invalid"}, dict(_ANISETTES))
+    assert captured["X-Apple-I-SRL-NO"] == "C02000010000"
 
 
 def test_env_mismatch_29004_resets_remote_state_and_retries_init_once(
@@ -802,7 +809,7 @@ def test_env_mismatch_29004_resets_remote_state_and_retries_init_once(
     monkeypatch.setattr(
         gsa.anisette,
         "get_headers",
-        lambda: {"X-MMe-Client-Info": "fresh-ci", "X-Apple-I-SRL-NO": "C02000000000"},
+        lambda: {"X-MMe-Client-Info": "fresh-ci", "X-Apple-I-SRL-NO": "C02000010000"},
     )
     monkeypatch.setattr(gsa, "_gs_request", fake_gs)
 

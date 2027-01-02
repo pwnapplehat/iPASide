@@ -75,10 +75,10 @@ SERVERS: tuple[str, ...] = (
 #: Set to one server URL to use only that one (for a self-hosted server, or to test).
 SERVER_ENV = "IPASIDE_ANISETTE_SERVER"
 
-#: Bumped from remote-v3-2.json to force a clean re-provision with
-#: X-Apple-I-SRL-NO and X-Apple-App-Info bound during start/finishMachineProvisioning
-#: (fixes remaining Apple -29004 environment mismatch, matching nab138/isideload 629759e).
-STATE_FILE = "remote-v3-3.json"
+#: Bumped from remote-v3-3.json to force a clean re-provision after Apple began
+#: rejecting X-Apple-I-SRL-NO: C02000000000 with -20970 on 2027-01-01 (matches
+#: iLoader 2.4.9 / isideload 1.0.4 / Freeside rotation to C02000010000).
+STATE_FILE = "remote-v3-4.json"
 # v1.2.20 and earlier cached a server-bound identity with serial "0".
 LEGACY_STATE_FILE = "remote-v3.json"
 _LEGACY_DISABLED_FILE = "remote-v3-legacy-disabled"
@@ -86,7 +86,7 @@ DEFAULT_CLIENT_INFO = (
     "<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>"
 )
 DEFAULT_USER_AGENT = "akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0"
-SERIAL_NUMBER = "C02000000000"
+SERIAL_NUMBER = "C02000010000"
 _USER_AGENT = "iPASide"
 _HTTP_TIMEOUT = 20.0
 _WS_TIMEOUT = 30.0

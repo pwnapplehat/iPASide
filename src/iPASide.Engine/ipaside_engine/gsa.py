@@ -75,7 +75,7 @@ _SMS_CODE_STILL_VALID = frozenset({"-22979", "-22981"})
 _GS_USER_AGENT = "akd/1.0 CFNetwork/978.0.7 Darwin/18.7.0"
 _XCODE_APP_INFO = "com.apple.gs.xcode.auth"
 _XCODE_VERSION = "27.0 (27A5218g)"
-_DEFAULT_SERIAL_NO = "C02000000000"
+_DEFAULT_SERIAL_NO = "C02000010000"
 _TIMEOUT = 30
 # Apple's GsService2 edge refuses any client token matching this (HTML 503).
 # Version does not matter; the substring ``com.apple.dt.Xcode`` is enough.
